@@ -590,7 +590,7 @@ final class MultiViewController {
         let targetPos: Int
         if let explicit = visualPosition, explicit >= 0, explicit < slotOrder.count {
             targetPos = explicit
-        } else if let firstEmpty = (0..<layout.visibleSlotCount).first(where: { slot(atVisualPosition: $0).channel == nil }) {
+        } else if let firstEmpty = (0..<layout.visibleSlotCount).first(where: { self.slot(atVisualPosition: $0).channel == nil }) {
             targetPos = firstEmpty
         } else {
             targetPos = min(focusedSlotIndex, layout.visibleSlotCount - 1)
