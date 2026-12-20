@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+*.air
+*.dmg
+*.app
+*.prismtv
+.env
+portals.json

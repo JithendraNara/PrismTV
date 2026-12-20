@@ -1,0 +1,43 @@
+# Changelog
+
+All notable user-facing changes to PrismTV. No tagged release yet; everything below ships in the first release.
+
+## Unreleased
+
+### Fixed
+- Improved Xcode/CLT portability (`swift-tools-version: 6.2`, no hardcoded testing plugin path, dynamic macOS 26 SDK fallback, multi-platform `StalkerKit`/`PrismTVCore` declarations) and thinned embedded frameworks to host architecture (`arm64`) on Apple Silicon builds.
+- Added `PrivacyInfo.xcprivacy`, `NSLocalNetworkUsageDescription`, `NSPrincipalClass`, `CFBundleSupportedPlatforms`, `.prismtv` backup UTType/document declarations, and `waitsForConnectivity = true` for reliable LAN IPTV portals.
+- Disabled `layerUsesCoreImageFilters` when video filters are bypassed to restore out-of-process WindowServer compositing/direct scanout, removed ANSI keyCode collisions for frame-step shortcuts on non-US keyboards, and paired `NSCursor.setHiddenUntilMouseMoves(false)` cleanly with cursor hiding.
+- Live channels stay strictly pinned to the selected server during buffering and reconnects instead of silently hopping via pre-flight probes or backup URLs.
+- Series episodes and movies no longer fail with "Origin answered HTTP 404" when the provider link already contains escaped characters (`%20`) next to brackets or spaces; links are no longer double-encoded.
+- Series episodes on hybrid Stalker/Ministra portals now look up playable files under `type=vod` when `type=series` returns nothing.
+- Episode and movie playback now keeps every returned file (signed and direct) as backups and fails over automatically on HTTP 404 instead of stopping at the first dead link.
+- VOD/episode HTTP 404 errors now explain the title is unavailable on the provider and offer a one-click Next Episode button.
+- The scrubber shows `--:--` instead of `-00:01` before a title's duration is known, and frame-step buttons hide until a frame has loaded.
+- Subtitle background pill now hugs the text instead of stretching across 78% of the screen.
+- Subtitles now sit at the bottom of the picture and move up only when the control bar is open; the video never moves or resizes when the bar appears.
+- Native HLS (AVPlayer) subtitles are now drawn by PrismTV's own subtitle overlay, so they follow Subtitle Studio styling, AI translation, and control-bar lift.
+- The floating control bar is slimmer and sits lower, clearing burned-in letterbox captions on 2.39:1 films.
+- Subtitle menu icon now highlights when subtitles or AI translation are active.
+- Liquid Glass HUD popovers and OSD bars no longer stretch into empty full-width or full-height boxes on macOS 26.
+- Double-click toggles true edge-to-edge video fullscreen instead of zooming the macOS Space.
+- Live streams auto-reconnect on token expiry and demuxer drops (`Operation not permitted (-1)`) instead of showing an error.
+- Channel list and Movies grid scrolling no longer stutters on large catalogs.
+- Multi-View, Live TV, and TV Guide toolbars adapt to window width without clipping.
+
+### Added
+- Native Metal `FSRCNNX 2×` neural upscaling (6 fused dual-output conv pairs + 2×2-per-thread finalize, 2-pass hardware-bilinear `CfL` neural chroma with 2×2 anti-ringing clamp, AMD FidelityFX `RCAS`, anti-banding deband, 4K display cap on 5K+ displays, direct-scanout `0%` Vibrancy default, and accurate `VideoToolbox` HW/SW decoder reporting).
+- Security-scoped bookmarks for auto-sync folders and local M3U playlists, plus `MultiViewTilePolicy` (hardware decode, zero per-tile upscaling/DVR spool, gated post-filters, and `HW · X/Y` Multi-View badge).
+- Live TV now manages buffer cushion automatically per channel and server (adapting up on stalls/reconnects and relaxing after sustained smooth playback) instead of requiring manual 3s/8s/14s presets.
+- Series episode lists now check each episode's link in the background and mark dead ones (HTTP 404/410 on every link) as Unavailable, with a Check Links button for a manual re-check; Next/Previous Episode and Resume skip known-dead episodes. Automatic checks pause while something is playing so single-connection accounts never drop the active stream.
+- On-device AI subtitle translation, Subtitle Studio appearance controls, and game controller support.
+- Spotlight and `prismtv://` deep links, AirPlay and external display output, My List, VOD filters, and per-channel picture calibration.
+- Real-time Metal live upscaling with split-wipe compare, anti-buffer cushion, and multi-server failover.
+- Pinned 2D TV Guide with kickoff alerts, Multi-View Pro, catch-up archive browser, and Cmd+K search.
+- Floating PiP, movable/resizable mini-player dock, menu bar tuner, channel family grouping, and held-frame zapping.
+- Stream health scanner, bouquets, viewer profiles, parental lock, encrypted backups, and zero-key online subtitles.
+- Xtream Codes and M3U/XMLTV providers alongside Stalker/MAG portals.
+
+### Changed
+- Automatic switching to a different channel during buffering is disabled; PrismTV stays on the channel you picked.
+- UI modernized for macOS 26/27 Liquid Glass and Swift 6.4.
