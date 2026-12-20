@@ -58,6 +58,21 @@ PrismTV/
 - **OS:** macOS 26.0 or newer (Apple Silicon `arm64` recommended; `1080p→4K` neural upscaling tuned for Apple Silicon GPUs)
 - **Toolchain:** Xcode 26/27 or Swift 6.2+ Command Line Tools
 
+## Download
+
+Download the latest Apple Silicon `.dmg` and checksum from [GitHub Releases](https://github.com/JithendraNara/PrismTV/releases/latest):
+
+```bash
+# Verify checksum
+shasum -a 256 -c PrismTV-1.0.0-arm64.dmg.sha256
+```
+
+Drag **PrismTV.app** into **Applications**. Because community releases are ad-hoc signed (no Apple Developer ID notarization yet), if macOS warns that the app cannot be opened or is damaged, clear the quarantine attribute once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/PrismTV.app
+```
+
 ## Building from Source
 
 ```bash

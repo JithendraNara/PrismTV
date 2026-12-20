@@ -61,6 +61,6 @@ fi
 echo "==> Verifying DMG integrity..."
 hdiutil verify "$OUT_DMG"
 
-shasum -a 256 "$OUT_DMG" > "$SHA_FILE"
+(cd "${ROOT}/build" && shasum -a 256 "$(basename "$OUT_DMG")") > "$SHA_FILE"
 echo "==> DMG ready: ${OUT_DMG}"
 cat "$SHA_FILE"

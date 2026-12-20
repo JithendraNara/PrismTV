@@ -12,3 +12,4 @@
 4. Added 4K UHD (`3840x2160`) upscale target cap on 5K+ displays so `1080p` maps cleanly to `3840x2160` (`2x` exact for `FSRCNNX` and `EWA Lanczos Sharp`).
 5. Added thread-safe `UpscaleLiveTuningStore` (`OSAllocatedUnfairLock`), `UpscaleLiveTuning`, `AetherEngine.setUpscaleLiveTuning(_:)`, `FSRCNNXCostMemory` fallback, and periodic `UpscaleStatus.meanGPUMs` telemetry.
 6. Wired `SoftwareVideoDecoder.usesVideoToolboxHardware` and `onVideoToolboxStateChanged` through `SoftwarePlaybackHost` (MainActor-hopped) to `AetherEngine+Loading.swift` so Stats for Nerds accurately reports VideoToolbox HW vs SW decode on software-host live streams.
+7. Split `nals.flatMap` length-prefix encoding in `PerFrameBenchmark.swift` into an explicit typed loop to avoid a Swift 6.2/6.3 type-checker timeout on `macos-26` CI runners.

@@ -2,7 +2,7 @@
 
 All notable user-facing changes to PrismTV. No tagged release yet; everything below ships in the first release.
 
-## Unreleased
+## [1.0.0] - 2026-12-20
 
 ### Fixed
 - Improved Xcode/CLT portability (`swift-tools-version: 6.2`, no hardcoded testing plugin path, dynamic macOS 26 SDK fallback, multi-platform `StalkerKit`/`PrismTVCore` declarations) and thinned embedded frameworks to host architecture (`arm64`) on Apple Silicon builds.

@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without leading v, e.g. 1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish macOS DMG
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+            TAG="v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build release app and DMG
+        env:
+          MARKETING_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ./Scripts/package_app.sh release
+          ./Scripts/package_dmg.sh --skip-build
+
+      - name: Verify artifacts
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          codesign --verify --deep --strict build/PrismTV.app
+          hdiutil verify "build/PrismTV-${VERSION}-"*.dmg
+          cat "build/PrismTV-${VERSION}-"*.dmg.sha256
+
+      - name: Publish GitHub Release (if missing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skipping create."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            build/PrismTV-"${VERSION}"-*.dmg \
+            build/PrismTV-"${VERSION}"-*.dmg.sha256 \
+            --title "PrismTV ${TAG}" \
+            --generate-notes

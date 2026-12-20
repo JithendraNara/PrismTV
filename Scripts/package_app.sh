@@ -7,8 +7,8 @@ cd "$ROOT"
 
 APP_NAME="PrismTV"
 BUNDLE_ID="com.jithendranara.prismtv"
-MARKETING_VERSION="1.0.0"
-BUILD_NUMBER="1"
+MARKETING_VERSION="${MARKETING_VERSION:-1.0.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
 MACOS_MIN_VERSION="26.0"
 
 # Command Line Tools on macOS 27 omits the Xcode-only SwiftUIMacros plugin needed by MacOSX27.sdk.
