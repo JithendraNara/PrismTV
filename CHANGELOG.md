@@ -1,6 +1,8 @@
 # Changelog
 
-All notable user-facing changes to PrismTV. No tagged release yet; everything below ships in the first release.
+All notable user-facing changes to PrismTV.
+
+## Unreleased
 
 ## [1.0.0] - 2026-12-20
 
