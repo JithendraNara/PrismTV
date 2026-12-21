@@ -73,6 +73,14 @@ struct NeuralUpscalerTests {
         return (base[y * stride + x * 2], base[y * stride + x * 2 + 1])
     }
 
+    @Test func perFrameBenchmarkMedianKeepsEmptyUpperMiddleAndMicrosecondSemantics() {
+        #expect(PerFrameBenchmark.medianMicroseconds([]) == 0)
+        #expect(PerFrameBenchmark.medianMicroseconds([2.5]) == 2500)
+        // Upper-middle for even counts: sorted [1, 2, 3, 4] -> index 2 -> 3 ms
+        #expect(PerFrameBenchmark.medianMicroseconds([4, 1, 3, 2]) == 3000)
+        #expect(PerFrameBenchmark.medianMicroseconds([9, 0.5, 7]) == 7000)
+    }
+
     @Test func displayCapTo4KFixes5KEWARepeatingRatioAndFSRCNNXTargets() {
         let capped5K = UpscaleRouteDecision.cappedTo4KDisplay(CGSize(width: 5120, height: 2880))
         #expect(capped5K == CGSize(width: 3840, height: 2160))

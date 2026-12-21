@@ -295,21 +295,27 @@ struct PerFrameBenchmark {
         let result = time(name) {
             if let times = try? stage.process(frame) { steps.append(times) } else { failures += 1 }
         }
-        func median(_ key: KeyPath<FrameUpscaler.StageTimes, Double>) -> Double {
-            let sorted = steps.map { $0[keyPath: key] }.sorted()
-            return sorted.isEmpty ? 0 : sorted[sorted.count / 2] * 1000
-        }
+        // Extract plain Double series in this isolation context, then hand them to a pure helper so no
+        // key path is captured across an isolation boundary (Swift 6.3 #SendingRisksDataRace in release).
         var note = Self.describe(stage.plan)
         if stage.plan.mlScale != nil {
-            note += String(format: "; ML median %.0f us; edge median %.0f us", median(\.ml), median(\.edge))
+            let mlMedian = Self.medianMicroseconds(steps.map(\.ml))
+            let edgeMedian = Self.medianMicroseconds(steps.map(\.edge))
+            note += String(format: "; ML median %.0f us; edge median %.0f us", mlMedian, edgeMedian)
         }
-        note += String(format: "; GPU median %.0f us", median(\.metalGPU))
+        note += String(format: "; GPU median %.0f us", Self.medianMicroseconds(steps.map(\.metalGPU)))
         if failures > 0 { note += "; \(failures) frames failed" }
         return PerFrameBenchmarkResult(
             name: result.name, iterations: result.iterations, minMicroseconds: result.minMicroseconds,
             medianMicroseconds: result.medianMicroseconds, p95Microseconds: result.p95Microseconds,
             p99Microseconds: result.p99Microseconds, maxMicroseconds: result.maxMicroseconds, note: note)
         #endif
+    }
+
+    /// Upper-middle median of millisecond samples, in microseconds; 0 for an empty series.
+    nonisolated static func medianMicroseconds(_ milliseconds: [Double]) -> Double {
+        let sorted = milliseconds.sorted()
+        return sorted.isEmpty ? 0 : sorted[sorted.count / 2] * 1000
     }
 
     /// "1280x720 -> ML 2x 2560x1440 -> Lanczos 3840x2160": the steps of a plan, for the note.

@@ -13,3 +13,4 @@
 5. Added thread-safe `UpscaleLiveTuningStore` (`OSAllocatedUnfairLock`), `UpscaleLiveTuning`, `AetherEngine.setUpscaleLiveTuning(_:)`, `FSRCNNXCostMemory` fallback, and periodic `UpscaleStatus.meanGPUMs` telemetry.
 6. Wired `SoftwareVideoDecoder.usesVideoToolboxHardware` and `onVideoToolboxStateChanged` through `SoftwarePlaybackHost` (MainActor-hopped) to `AetherEngine+Loading.swift` so Stats for Nerds accurately reports VideoToolbox HW vs SW decode on software-host live streams.
 7. Split `nals.flatMap` length-prefix encoding in `PerFrameBenchmark.swift` into an explicit typed loop to avoid a Swift 6.2/6.3 type-checker timeout on `macos-26` CI runners.
+8. Replaced the key-path-capturing `median` closure in `PerFrameBenchmark.upscale(_:)` with plain `Double` series and a pure `nonisolated` `medianMicroseconds(_:)` helper, fixing Swift 6.3 `#SendingRisksDataRace` in release builds.

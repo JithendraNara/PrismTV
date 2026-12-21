@@ -22,6 +22,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Show Swift & Xcode versions
+        run: |
+          swift --version
+          xcodebuild -version || true
+
       - name: Resolve version and tag
         id: meta
         run: |
@@ -47,7 +52,7 @@ jobs:
           VERSION="${{ steps.meta.outputs.version }}"
           codesign --verify --deep --strict build/PrismTV.app
           hdiutil verify "build/PrismTV-${VERSION}-"*.dmg
-          cat "build/PrismTV-${VERSION}-"*.dmg.sha256
+          (cd build && shasum -a 256 -c "PrismTV-${VERSION}-"*.dmg.sha256)
 
       - name: Publish GitHub Release (if missing)
         env:

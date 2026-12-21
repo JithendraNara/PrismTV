@@ -4,6 +4,9 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+### Fixed
+- Release builds compile again on Swift 6.3 (`macos-26`): the per-frame upscale benchmark no longer captures key paths across actor isolation, and CI now runs a non-publishing release build + DMG packaging gate with checksum verification (#1).
+
 ## [1.0.0] - 2026-12-20
 
 ### Fixed
