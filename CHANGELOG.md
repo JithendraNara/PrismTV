@@ -4,8 +4,15 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+### Added
+- Homebrew Cask installation via `brew install --cask jithendranara/tap/prismtv`.
+
 ### Fixed
+- Live TV channel list builds rows lazily again (cutting idle memory on 8.4k-channel catalogs from ~957 MB to ~571 MB and realized rows 10× while keeping single-click jump-to-playing accurate).
 - Release builds compile again on Swift 6.3 (`macos-26`): the per-frame upscale benchmark no longer captures key paths across actor isolation, and CI now runs a non-publishing release build + DMG packaging gate with checksum verification (#1).
+
+### Changed
+- CI now runs the full test suite including Metal `FSRCNNX`/`CfL` correctness checks on `actions/checkout@v7`, and GitHub Release notes are generated directly from `CHANGELOG.md`.
 
 ## [1.0.0] - 2026-12-20
 
