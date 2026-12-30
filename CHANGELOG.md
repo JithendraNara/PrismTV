@@ -2,7 +2,7 @@
 
 All notable user-facing changes to PrismTV.
 
-## Unreleased
+## [1.0.1] - 2026-12-30
 
 ### Added
 - Homebrew Cask installation via `brew install --cask jithendranara/tap/prismtv`.
