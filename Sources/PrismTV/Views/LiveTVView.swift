@@ -23,6 +23,7 @@ struct LiveTVView: View {
     @State private var renameChannelText: String = ""
     @State private var lastDirectClickedChannelID: String? = nil
     @State private var jumpToPlayingTrigger: Int = 0
+    @State private var scrollToPlayingTask: Task<Void, Never>? = nil
 
     private static let categoriesSurface = Color(red: 0.043, green: 0.050, blue: 0.072)
     private static let channelsSurface = Color(red: 0.059, green: 0.069, blue: 0.094)
@@ -981,6 +982,8 @@ struct LiveTVView: View {
             ScrollViewReader { scrollProxy in
                 Group {
                     if canReorderBouquet {
+                        // Rows are identified by ForEach. Do NOT add an explicit .id(...) to rows in these Lists:
+                        // it forces List to build every row eagerly (~8k rows, ~700 MB on large catalogs).
                         // Native List with drag-to-reorder for custom bouquets
                         List {
                             ForEach(app.filteredLiveChannels) { channel in
@@ -1028,7 +1031,6 @@ struct LiveTVView: View {
                                         }
                                         : nil
                                 )
-                                .id(channel.id)
                                 .listRowInsets(EdgeInsets(top: 2.5, leading: 8, bottom: 2.5, trailing: 8))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
@@ -1095,7 +1097,6 @@ struct LiveTVView: View {
                                         }
                                         : nil
                                 )
-                                .id(group.id)
                                 .listRowInsets(EdgeInsets(top: 2.5, leading: 8, bottom: 2.5, trailing: 8))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
@@ -1154,7 +1155,6 @@ struct LiveTVView: View {
                                         }
                                         : nil
                                 )
-                                .id(channel.id)
                                 .listRowInsets(EdgeInsets(top: 2.5, leading: 8, bottom: 2.5, trailing: 8))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
@@ -1170,8 +1170,7 @@ struct LiveTVView: View {
                 }
                 .task {
                     guard let target = activeScrollTargetID else { return }
-                    await Task.yield()
-                    scrollProxy.scrollTo(target, anchor: .center)
+                    scrollListToChannel(scrollProxy, target: target, animated: false)
                 }
                 .onChange(of: activeChannelID) { _, newID in
                     guard let newID else { return }
@@ -1180,20 +1179,17 @@ struct LiveTVView: View {
                         return
                     }
                     if let target = activeScrollTargetID {
-                        Task { @MainActor in
-                            await Task.yield()
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                                scrollProxy.scrollTo(target, anchor: .center)
-                            }
-                        }
+                        scrollListToChannel(scrollProxy, target: target, animated: true)
                     }
                 }
                 .onChange(of: jumpToPlayingTrigger) { _, _ in
                     if let target = activeScrollTargetID {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                            scrollProxy.scrollTo(target, anchor: .center)
-                        }
+                        scrollListToChannel(scrollProxy, target: target, animated: true)
                     }
+                }
+                .onDisappear {
+                    scrollToPlayingTask?.cancel()
+                    scrollToPlayingTask = nil
                 }
                 .task(id: app.selectedLiveCategoryID) {
                     // Quietly re-verify expired health verdicts for the group in view.
@@ -1370,5 +1366,32 @@ struct LiveTVView: View {
             }
         }
         .background(Color.black)
+    }
+
+    private func scrollListToChannel(
+        _ proxy: ScrollViewProxy,
+        target: String,
+        animated: Bool
+    ) {
+        scrollToPlayingTask?.cancel()
+        scrollToPlayingTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            // Lazy SwiftUI List (NSTableView) refines variable-height offscreen row estimates as it jumps;
+            // two instant coarse jumps followed by a final settle pass center the target row in one action.
+            proxy.scrollTo(target, anchor: .center)
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            proxy.scrollTo(target, anchor: .center)
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
+            if animated && !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    proxy.scrollTo(target, anchor: .center)
+                }
+            } else {
+                proxy.scrollTo(target, anchor: .center)
+            }
+        }
     }
 }
