@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Swift & Xcode versions
         run: |
@@ -43,6 +43,7 @@ jobs:
       - name: Build release app and DMG
         env:
           MARKETING_VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           ./Scripts/package_app.sh release
           ./Scripts/package_dmg.sh --skip-build
@@ -53,6 +54,40 @@ jobs:
           codesign --verify --deep --strict build/PrismTV.app
           hdiutil verify "build/PrismTV-${VERSION}-"*.dmg
           (cd build && shasum -a 256 -c "PrismTV-${VERSION}-"*.dmg.sha256)
+
+      - name: Write release notes from CHANGELOG
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          NOTES=build/release-notes.md
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { grab = 1; next }
+            grab && /^## / { exit }
+            grab { print }
+          ' CHANGELOG.md > build/changelog-section.md
+          if ! grep -q '[^[:space:]]' build/changelog-section.md; then
+            echo "::error::CHANGELOG.md has no non-empty '## [${VERSION}]' section"
+            exit 1
+          fi
+          DMG="$(basename build/PrismTV-"${VERSION}"-*.dmg)"
+          SUM="$(cut -d' ' -f1 "build/${DMG}.sha256")"
+          {
+            cat build/changelog-section.md
+            echo
+            echo "---"
+            echo
+            echo "### Install (Apple Silicon, macOS 26+)"
+            echo
+            echo "- Homebrew: \`brew install --cask jithendranara/tap/prismtv\`"
+            echo "- Or download \`${DMG}\` and \`${DMG}.sha256\` below, run \`shasum -a 256 -c ${DMG}.sha256\`, then drag **PrismTV.app** to **Applications**."
+            echo "- Community builds are ad-hoc signed (not notarized). If macOS blocks the app: \`xattr -dr com.apple.quarantine /Applications/PrismTV.app\`"
+            echo
+            echo "**SHA-256:** \`${SUM}  ${DMG}\`"
+            echo
+            echo "**Build:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "> PrismTV is strictly a client media player. It does not provide, host, or distribute any channels, playlists, streams, or subscriptions. Bring your own legally authorized sources."
+          } > "$NOTES"
+          cat "$NOTES"
 
       - name: Publish GitHub Release (if missing)
         env:
@@ -68,4 +103,4 @@ jobs:
             build/PrismTV-"${VERSION}"-*.dmg \
             build/PrismTV-"${VERSION}"-*.dmg.sha256 \
             --title "PrismTV ${TAG}" \
-            --generate-notes
+            --notes-file build/release-notes.md
