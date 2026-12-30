@@ -9,7 +9,7 @@ TMP_AIR="$(mktemp -t prismrcas).air"
 trap 'rm -f "$TMP_AIR"' EXIT
 
 mkdir -p "$OUT_DIR"
-# Compile via stdin so absolute local source paths are never embedded in PrismRCAS.metallib.
-xcrun metal -c -fcikernel -x metal - -o "$TMP_AIR" < "$SRC"
+# Compile via stdin with macOS 26.0 min target so macOS 26.x loads the kernel and no local paths are embedded.
+xcrun metal -c -fcikernel -mmacosx-version-min=26.0 -x metal - -o "$TMP_AIR" < "$SRC"
 xcrun metallib -cikernel "$TMP_AIR" -o "$OUT_LIB"
 echo "Built ${OUT_LIB}"

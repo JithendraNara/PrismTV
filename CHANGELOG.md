@@ -8,6 +8,7 @@ All notable user-facing changes to PrismTV.
 - Homebrew Cask installation via `brew install --cask jithendranara/tap/prismtv`.
 
 ### Fixed
+- Compiled `PrismRCAS.metallib` with `-mmacosx-version-min=26.0` so the RCAS CoreImage kernel loads on macOS 26.x as well as macOS 27.
 - Live TV channel list builds rows lazily again (cutting idle memory on 8.4k-channel catalogs from ~957 MB to ~571 MB and realized rows 10× while keeping single-click jump-to-playing accurate).
 - Release builds compile again on Swift 6.3 (`macos-26`): the per-frame upscale benchmark no longer captures key paths across actor isolation, and CI now runs a non-publishing release build + DMG packaging gate with checksum verification (#1).
 
