@@ -8,28 +8,28 @@ on:
 
 jobs:
   test:
-    name: StalkerKit Tests (macOS)
+    name: Tests (macOS)
     runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Swift & Xcode versions
         run: |
           swift --version
           xcodebuild -version || true
 
-      - name: Run StalkerKit unit tests
-        run: swift test --filter StalkerKitTests
-      # Note: PrismTVTests includes Metal GPU compute benchmarks for FSRCNNX 2x + CfL
-      # (1080p -> 4K budget) that require Apple Silicon hardware and should be run locally.
+      # Full suite: StalkerKitTests + PrismTVTests (including Metal FSRCNNX/CfL correctness tests).
+      # The 1080p -> 4K GPU timing benchmark is skipped when CI=true (VM GPUs are not representative).
+      - name: Run unit tests
+        run: swift test
 
   release-build:
     name: Release Build & Package (macOS, non-publishing)
     runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Swift & Xcode versions
         run: |

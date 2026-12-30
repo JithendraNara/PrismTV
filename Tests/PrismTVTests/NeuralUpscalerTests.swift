@@ -320,7 +320,8 @@ struct NeuralUpscalerTests {
         #expect(diffCount > 100, "Split A/B left bilinear and right FSRCNNX+RCAS should visibly differ")
     }
 
-    @Test func fsrcnnxAndEWAGPUBenchmark1080pTo4KFits60FPSBudget() throws {
+    @Test(.disabled(if: ProcessInfo.processInfo.environment["CI"] != nil, "GPU timing budget is only meaningful on real Apple Silicon"))
+    func fsrcnnxAndEWAGPUBenchmark1080pTo4KFits60FPSBudget() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             return
         }
