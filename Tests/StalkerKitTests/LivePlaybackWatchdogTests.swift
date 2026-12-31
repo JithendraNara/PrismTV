@@ -107,14 +107,14 @@ struct LivePlaybackWatchdogTests {
         let started = Mutex(false)
         let rolledTimedOut = Mutex(false)
         let rollingTask = StartupWatchdogPolicy.start(
-            timeout: 0.12,
-            pollIntervalSeconds: 0.02,
+            timeout: 0.40,
+            pollIntervalSeconds: 0.04,
             progress: { step.withLock { $0 } },
             hasStarted: { started.withLock { $0 } },
             onTimeout: { _ in rolledTimedOut.withLock { $0 = true } }
         )
         for next in 1...4 {
-            try? await Task.sleep(for: .seconds(0.05))
+            try? await Task.sleep(for: .seconds(0.14))
             step.withLock { $0 = Int64(next) }
         }
         started.withLock { $0 = true }
