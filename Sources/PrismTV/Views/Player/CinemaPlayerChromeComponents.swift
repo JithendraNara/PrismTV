@@ -559,3 +559,44 @@ struct PlayerOSDBezelView: View {
     }
 }
 
+/// Isolated 10 Hz clock leaf that surfaces a Liquid Glass "Skip Intro" / "Skip Recap"
+/// capsule only while playback sits inside a skippable chapter span.
+struct SkipIntroOverlayPill: View {
+    @ObservedObject var clock: PlaybackClock
+    let chapters: [ChapterInfo]
+    let onSkip: (Double) -> Void
+
+    private var activeOffer: IntroSkipOffer? {
+        let spans = chapters.map {
+            MediaChapterSpan(
+                startSeconds: $0.startSeconds,
+                endSeconds: $0.startSeconds + $0.durationSeconds,
+                title: $0.name
+            )
+        }
+        return IntroOutroPolicy.introSkipOffer(currentTime: clock.currentTime, chapters: spans)
+    }
+
+    var body: some View {
+        if let offer = activeOffer {
+            Button {
+                onSkip(offer.targetSeconds)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(offer.label)
+                        .font(.callout.weight(.semibold))
+                    Image(systemName: "forward.fill")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+            .transition(.opacity.combined(with: .move(edge: .trailing)))
+        }
+    }
+}
+

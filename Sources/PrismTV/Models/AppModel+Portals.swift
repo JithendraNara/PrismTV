@@ -12,6 +12,7 @@ extension AppModel {
         player.externalDisplay.refreshScreens()
         portals = await store.loadPortals()
         preferences = await store.loadPreferences()
+        player.restoreSavedVolume(preferences.savedPlayerVolume, muted: preferences.savedPlayerMuted)
         profiles = await store.loadProfiles()
         if !profiles.contains(where: { $0.id == preferences.activeProfileID }) {
             preferences.activeProfileID = ViewerProfile.defaultMainID

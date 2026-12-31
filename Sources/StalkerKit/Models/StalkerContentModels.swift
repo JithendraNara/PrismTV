@@ -1374,6 +1374,18 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         }
     }
 
+    public enum LiveSurfDirection: String, Codable, CaseIterable, Sendable {
+        case channelRocker
+        case listOrder
+
+        public var displayName: String {
+            switch self {
+            case .channelRocker: return "Channel Up/Down"
+            case .listOrder: return "List Order"
+            }
+        }
+    }
+
     public var appearance: AppearanceMode
     public var liveDVRWindowSeconds: Int
     public var liveJoinSpeed: LiveJoinSpeed
@@ -1408,6 +1420,9 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
     public var audioBridgePreference: AudioBridgePreference
     public var streamProbeProfile: StreamProbeProfile
     public var vodForwardBufferSegments: Int
+    public var liveSurfDirection: LiveSurfDirection
+    public var savedPlayerVolume: Float
+    public var savedPlayerMuted: Bool
 
     private enum CodingKeys: String, CodingKey {
         case appearance, liveDVRWindowSeconds, liveJoinSpeed
@@ -1422,6 +1437,7 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         case activeProfileID, autoSyncFolderPath, autoSyncFolderBookmark
         case untaggedVideoColor, dolbyVisionMode, audioBridgePreference
         case streamProbeProfile, vodForwardBufferSegments
+        case liveSurfDirection, savedPlayerVolume, savedPlayerMuted
     }
 
     public init(
@@ -1458,7 +1474,10 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         dolbyVisionMode: DolbyVisionMode = .automatic,
         audioBridgePreference: AudioBridgePreference = .surroundCompat,
         streamProbeProfile: StreamProbeProfile = .auto,
-        vodForwardBufferSegments: Int = 0
+        vodForwardBufferSegments: Int = 0,
+        liveSurfDirection: LiveSurfDirection = .channelRocker,
+        savedPlayerVolume: Float = 1.0,
+        savedPlayerMuted: Bool = false
     ) {
         self.appearance = appearance
         self.liveDVRWindowSeconds = liveDVRWindowSeconds
@@ -1494,6 +1513,9 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         self.audioBridgePreference = audioBridgePreference
         self.streamProbeProfile = streamProbeProfile
         self.vodForwardBufferSegments = vodForwardBufferSegments
+        self.liveSurfDirection = liveSurfDirection
+        self.savedPlayerVolume = min(max(savedPlayerVolume, 0), 1)
+        self.savedPlayerMuted = savedPlayerMuted
     }
 
     public init(from decoder: Decoder) throws {
@@ -1533,6 +1555,10 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         self.audioBridgePreference = try c.decodeIfPresent(AudioBridgePreference.self, forKey: .audioBridgePreference) ?? .surroundCompat
         self.streamProbeProfile = try c.decodeIfPresent(StreamProbeProfile.self, forKey: .streamProbeProfile) ?? .auto
         self.vodForwardBufferSegments = try c.decodeIfPresent(Int.self, forKey: .vodForwardBufferSegments) ?? 0
+        self.liveSurfDirection = try c.decodeIfPresent(LiveSurfDirection.self, forKey: .liveSurfDirection) ?? .channelRocker
+        let rawVol = try c.decodeIfPresent(Float.self, forKey: .savedPlayerVolume) ?? 1.0
+        self.savedPlayerVolume = rawVol.isFinite ? min(max(rawVol, 0), 1) : 1.0
+        self.savedPlayerMuted = try c.decodeIfPresent(Bool.self, forKey: .savedPlayerMuted) ?? false
     }
 
     public var resolvedRecordingsDirectory: URL {

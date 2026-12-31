@@ -1206,7 +1206,8 @@ extension AppModel {
         let list = filteredLiveChannels.isEmpty ? allLiveChannels : filteredLiveChannels
         guard let idx = list.firstIndex(where: { $0.id == current.id }), !list.isEmpty else { return }
         guard mediaSwapper.accept() else { return }
-        let nextIndex = (idx + offset + list.count) % list.count
+        let effectiveOffset = (preferences.liveSurfDirection == .listOrder) ? -offset : offset
+        let nextIndex = (idx + effectiveOffset + list.count) % list.count
         let target = list[nextIndex]
         playChannel(target)
         NSAccessibility.post(
@@ -1218,7 +1219,7 @@ extension AppModel {
             ]
         )
         player.flashOSD(
-            symbol: offset > 0 ? "chevron.down.circle.fill" : "chevron.up.circle.fill",
+            symbol: effectiveOffset > 0 ? "chevron.down.circle.fill" : "chevron.up.circle.fill",
             title: target.name,
             subtitle: "Ch \(target.number)"
         )

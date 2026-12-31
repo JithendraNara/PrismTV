@@ -454,7 +454,7 @@ final class MultiViewSlot: Identifiable {
     func setAudioActive(_ active: Bool, volume: Float) {
         lastAudioActive = active
         lastMasterVolume = volume
-        engine.volume = active ? volume : 0
+        engine.volume = active ? PlayerVolumeCurve.sliderToGain(volume) : 0
     }
 
     func stop() {

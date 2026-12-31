@@ -421,6 +421,7 @@ final class PlayerController {
     @ObservationIgnored var onRememberChannelCalibration: (@MainActor (String, PictureCalibration) -> Void)?
     @ObservationIgnored var onLiveActivityChanged: (@MainActor (NowPlayingItem?) -> Void)?
     @ObservationIgnored var onPlaybackActiveChanged: (@MainActor (Bool) -> Void)?
+    @ObservationIgnored var onVolumeChanged: (@MainActor (Float, Bool) -> Void)?
     @ObservationIgnored var onPlaybackDiagnostic: (@MainActor (_ outcome: String, _ detail: String) -> Void)?
 
     @ObservationIgnored let engineLogBuffer = EngineLogBuffer()
@@ -1773,7 +1774,7 @@ final class PlayerController {
             }
 
             guard attemptGen == loadAttemptGeneration else { return }
-            engine.volume = isMuted ? 0 : volume
+            engine.volume = isMuted ? 0 : PlayerVolumeCurve.sliderToGain(volume)
             engine.videoGravity = aspectMode.videoGravity
             if let fixedRect = pictureCropMode.fixedRect {
                 engine.setFillPictureArea(fixedRect, scaling: .cover)

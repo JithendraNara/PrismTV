@@ -4,6 +4,14 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+## [1.0.4] - 2026-12-31
+
+### Added
+- **Open in External Player** menu (`IINA`, `VLC`, `Infuse` auto-detected, plus **Copy Stream URL**) that pauses PrismTV first to avoid single-connection conflicts.
+- Perceptual quadratic volume curve (`PlayerVolumeCurve`) with persistent volume and mute state across app launches.
+- Isolated **Skip Intro / Skip Recap** Liquid Glass pill driven by chapter markers on movies and series episodes, plus automatic marking of the outgoing episode as watched when advancing early to the next episode.
+- **Channel Surfing (Up / Down)** preference (`Channel Up/Down` rocker vs `List Order`).
+
 ## [1.0.3] - 2026-12-31
 
 ### Added

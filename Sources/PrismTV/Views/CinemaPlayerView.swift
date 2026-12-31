@@ -567,7 +567,26 @@ struct CinemaPlayerView: View {
                         .zIndex(14)
                 }
 
-                // Floating HUD (Top Split Pills + Centered Non-Overlapping Bottom Liquid Glass Bar)
+                if !item.isRadio && ownsVideoSurface && !item.isLive && !player.mediaChapters.isEmpty && player.errorMessage == nil {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        SkipIntroOverlayPill(
+                            clock: player.engine.clock,
+                            chapters: player.mediaChapters
+                        ) { target in
+                            player.seek(to: target)
+                            wakeHUD()
+                        }
+                    }
+                    .padding(.trailing, safeLayout.horizontalPadding)
+                    .padding(.bottom, (hudVisible ? measuredBottomBarHeight + safeLayout.bottomBarBottomInset + 16 : 28))
+                }
+                .zIndex(14)
+            }
+
+            // Floating HUD (Top Split Pills + Centered Non-Overlapping Bottom Liquid Glass Bar)
                 if hudVisible && (ownsVideoSurface || item.isRadio) {
                     if tier >= .regular
                         && !item.isRadio
@@ -1411,6 +1430,29 @@ struct CinemaPlayerView: View {
                 }
                 Button("Search Online Subtitles...", systemImage: "globe.americas.fill") {
                     app.showingOnlineSubtitlesSheet = true
+                }
+                if let streamURL = player.resolvedStream?.url {
+                    let externalApps = ExternalPlayerLauncher.installedPlayers()
+                    Menu("Open in External Player", systemImage: "arrow.up.forward.app") {
+                        ForEach(externalApps) { extApp in
+                            Button(extApp.displayName, systemImage: "play.circle") {
+                                if player.isPlaying {
+                                    player.togglePlayPause()
+                                }
+                                if ExternalPlayerLauncher.open(streamURL: streamURL, in: extApp) {
+                                    player.flashOSD(symbol: "arrow.up.forward.app", title: "Opened in \(extApp.displayName)")
+                                }
+                            }
+                        }
+                        if !externalApps.isEmpty {
+                            Divider()
+                        }
+                        Button("Copy Stream URL", systemImage: "doc.on.doc") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(streamURL.absoluteString, forType: .string)
+                            player.flashOSD(symbol: "doc.on.doc", title: "Copied Stream URL")
+                        }
+                    }
                 }
                 externalDisplaySubmenu()
             }

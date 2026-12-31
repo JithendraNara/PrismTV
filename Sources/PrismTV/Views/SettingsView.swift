@@ -298,6 +298,12 @@ struct SettingsView: View {
 
                 Toggle("Group duplicate SD / HD / FHD / 4K channel variants in Live TV", isOn: $app[preference: \.groupChannelVariants])
 
+                Picker("Channel Surfing (Up / Down)", selection: $app[preference: \.liveSurfDirection]) {
+                    ForEach(PrismPreferences.LiveSurfDirection.allCases, id: \.self) { dir in
+                        Text(dir.displayName).tag(dir)
+                    }
+                }
+
                 Toggle("Auto-retry with alternate User-Agent on stream refusal (HTTP 401/403)", isOn: $app[preference: \.autoRetryAlternateUserAgent])
             }
 

@@ -222,6 +222,16 @@ extension PlayerController {
         }
     }
 
+    func restoreSavedVolume(_ savedVolume: Float, muted: Bool) {
+        let clamped = savedVolume.isFinite ? min(max(savedVolume, 0), 1) : 1.0
+        volume = clamped
+        if clamped > 0 {
+            lastNonZeroVolume = clamped
+        }
+        isMuted = muted || clamped == 0
+        engine.volume = isMuted ? 0 : PlayerVolumeCurve.sliderToGain(volume)
+    }
+
     func setVolume(_ value: Float) {
         let clamped = min(max(value, 0), 1)
         volume = clamped
@@ -231,7 +241,8 @@ extension PlayerController {
         } else {
             isMuted = true
         }
-        engine.volume = clamped
+        engine.volume = isMuted ? 0 : PlayerVolumeCurve.sliderToGain(clamped)
+        onVolumeChanged?(volume, isMuted)
     }
 
     func adjustVolume(by delta: Float) {
@@ -242,12 +253,13 @@ extension PlayerController {
         if isMuted {
             isMuted = false
             volume = max(lastNonZeroVolume, 0.25)
-            engine.volume = volume
+            engine.volume = PlayerVolumeCurve.sliderToGain(volume)
         } else {
             if volume > 0 { lastNonZeroVolume = volume }
             isMuted = true
             engine.volume = 0
         }
+        onVolumeChanged?(volume, isMuted)
     }
 
     func setRate(_ rate: Float) {

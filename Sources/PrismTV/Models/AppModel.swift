@@ -310,8 +310,27 @@ final class AppModel {
         player.onZapChannel = { [weak self] offset in
             self?.zapChannel(offset: offset)
         }
+        player.onVolumeChanged = { [weak self] volume, muted in
+            guard let self else { return }
+            self.preferences.savedPlayerVolume = volume
+            self.preferences.savedPlayerMuted = muted
+            self.savePreferences()
+        }
         player.onPlaySiblingEpisode = { [weak self] episode, series in
             guard let self, self.mediaSwapper.accept() else { return }
+            // When advancing forward to a later episode early, mark the outgoing episode watched.
+            if case .episode(let currentEp, _) = self.player.currentItem,
+               episode.seasonNumber > currentEp.seasonNumber
+                || (episode.seasonNumber == currentEp.seasonNumber && episode.episodeNumber > currentEp.episodeNumber),
+               self.player.duration > 30,
+               let currentItem = self.player.currentItem {
+                self.recordProgress(
+                    item: currentItem,
+                    position: self.player.duration,
+                    duration: self.player.duration,
+                    watchedSeconds: 60
+                )
+            }
             self.playEpisode(
                 episode,
                 series: series,
