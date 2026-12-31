@@ -569,6 +569,20 @@ struct CinemaPlayerView: View {
 
                 // Floating HUD (Top Split Pills + Centered Non-Overlapping Bottom Liquid Glass Bar)
                 if hudVisible && (ownsVideoSurface || item.isRadio) {
+                    if tier >= .regular
+                        && !item.isRadio
+                        && ownsVideoSurface
+                        && !player.isBusy
+                        && !player.isBuffering
+                        && player.errorMessage == nil
+                        && !player.showChannelDrawer
+                        && !player.showStatsOverlay
+                        && !player.showShortcutsOverlay {
+                        centerLiquidGlassTransport(item: item, tier: tier)
+                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                            .zIndex(14)
+                    }
+
                     hudOverlay(item: item, safeLayout: safeLayout)
                         .transition(.opacity)
                         .zIndex(15)
@@ -885,6 +899,16 @@ struct CinemaPlayerView: View {
             .onHover { isHoveringTopChrome = $0 }
 
             Spacer(minLength: 4)
+
+            if tier >= .regular && !item.isRadio && ownsVideoSurface {
+                HStack {
+                    StreamInfoChipRow(player: player)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: safeLayout.bottomControllerMaxWidth)
+                .padding(.horizontal, hPad)
+                .padding(.bottom, 6)
+            }
 
             bottomFloatingController(item: item, tier: tier)
                 .onGeometryChange(for: CGFloat.self) { proxy in
@@ -1282,7 +1306,7 @@ struct CinemaPlayerView: View {
                     Menu("Quality Feed", systemImage: "4k.tv") {
                         ForEach(variants) { variant in
                             Button {
-                                app.playChannel(variant.channel)
+                                app.switchChannelViaSwapper(variant.channel)
                                 wakeHUD()
                             } label: {
                                 let label = "\(variant.badgeLabel) · \(variant.channel.name)"
@@ -1662,8 +1686,99 @@ struct CinemaPlayerView: View {
         }
     }
 
+    private func centerLiquidGlassTransport(item: NowPlayingItem, tier: CinemaChromeTier) -> some View {
+        let canSeek = !item.isLive || (player.engine.clock.seekableLiveRange.map { $0.upperBound - $0.lowerBound > 3 } ?? false)
+        let skipSec = app.preferences.skipIntervalSeconds
+
+        return GlassEffectContainer(spacing: 18) {
+            HStack(spacing: 18) {
+                Button {
+                    if canSeek {
+                        player.skip(by: Double(-skipSec))
+                    } else if item.isLive {
+                        app.zapChannel(offset: -1)
+                    }
+                    wakeHUD()
+                } label: {
+                    Image(systemName: canSeek ? skipSymbolName(seconds: skipSec, forward: false) : "backward.end.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel(canSeek ? "Skip back \(skipSec) seconds" : "Previous Channel")
+
+                Button {
+                    player.togglePlayPause()
+                    wakeHUD()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 58, height: 58)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+
+                Button {
+                    if canSeek {
+                        player.skip(by: Double(skipSec))
+                    } else if item.isLive {
+                        app.zapChannel(offset: 1)
+                    }
+                    wakeHUD()
+                } label: {
+                    Image(systemName: canSeek ? skipSymbolName(seconds: skipSec, forward: true) : "forward.end.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel(canSeek ? "Skip forward \(skipSec) seconds" : "Next Channel")
+            }
+        }
+    }
+
     private func bottomTrailingControls(item: NowPlayingItem, tier: CinemaChromeTier, btnSize: CGFloat) -> some View {
         HStack(spacing: tier == .compact ? 2 : 4) {
+            if case .channel(let ch) = item, tier >= .regular {
+                let variants = app.siblingQualityVariants(for: ch)
+                if variants.count > 1,
+                   let activeVariant = variants.first(where: { $0.channel.id == ch.id }) {
+                    Menu {
+                        ForEach(variants) { variant in
+                            Button {
+                                app.switchChannelViaSwapper(variant.channel)
+                                wakeHUD()
+                            } label: {
+                                let label = "\(variant.badgeLabel) · \(variant.channel.name)"
+                                if variant.channel.id == ch.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(activeVariant.badgeLabel)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3.5)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.borderless)
+                    .menuIndicator(.hidden)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help("Switch Channel Quality Variant")
+                }
+            }
+
             if !player.audioTracks.isEmpty && (tier >= .regular || player.audioTracks.count > 1) {
                 audioTrackMenu(size: btnSize)
             }

@@ -1027,12 +1027,34 @@ extension AppModel {
         return alts.first
     }
 
+    func switchChannelViaSwapper(_ channel: StalkerChannel) {
+        guard mediaSwapper.accept() else { return }
+        playChannel(channel)
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: channel.name,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ]
+        )
+    }
+
     func recallPreviousChannel() {
         guard let prev = previousLiveChannel else {
             player.flashOSD(symbol: "arrow.uturn.backward", title: "No Previous Channel")
             return
         }
+        guard mediaSwapper.accept() else { return }
         playChannel(prev)
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: prev.name,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ]
+        )
         player.flashOSD(
             symbol: "arrow.uturn.backward.circle.fill",
             title: prev.name,
@@ -1183,9 +1205,18 @@ extension AppModel {
         guard case .channel(let current) = player.currentItem else { return }
         let list = filteredLiveChannels.isEmpty ? allLiveChannels : filteredLiveChannels
         guard let idx = list.firstIndex(where: { $0.id == current.id }), !list.isEmpty else { return }
+        guard mediaSwapper.accept() else { return }
         let nextIndex = (idx + offset + list.count) % list.count
         let target = list[nextIndex]
         playChannel(target)
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: target.name,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ]
+        )
         player.flashOSD(
             symbol: offset > 0 ? "chevron.down.circle.fill" : "chevron.up.circle.fill",
             title: target.name,

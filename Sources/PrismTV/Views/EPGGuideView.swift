@@ -18,6 +18,7 @@ struct EPGGuideView: View {
     @State private var scrollOffset: CGPoint = .zero
     @State private var scrollPosition = ScrollPosition()
     @State private var didInitialAutoJump: Bool = false
+    @State private var previewController = GuidePreviewController()
 
     private let pixelsPerMinute: CGFloat = 4.4
     private let totalHours: Int = 12
@@ -89,6 +90,11 @@ struct EPGGuideView: View {
             headerBar
             Divider().overlay { Color.white.opacity(0.08) }
 
+            if previewController.isPreviewEnabled {
+                epgLivePreviewBanner
+                Divider().overlay { Color.white.opacity(0.08) }
+            }
+
             let trimmedGuideQuery = guideSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedGuideQuery.isEmpty {
                 guideSearchResultsView(query: trimmedGuideQuery)
@@ -129,7 +135,117 @@ struct EPGGuideView: View {
             if app.epgByChannel.isEmpty {
                 await app.loadBulkEPG()
             }
+            previewController.setSuspended(app.player.currentItem != nil || app.multiView.hasActiveStreams)
         }
+        .onChange(of: app.player.currentItem != nil || app.multiView.hasActiveStreams) { _, suspended in
+            previewController.setSuspended(suspended)
+        }
+        .onChange(of: selectedChannelForProgram?.id) { _, _ in
+            guard previewController.isPreviewEnabled,
+                  !previewController.isSuspended,
+                  let ch = selectedChannelForProgram,
+                  let coordinator = app.activeCoordinator else { return }
+            previewController.preview(channel: ch, coordinator: coordinator)
+        }
+        .onDisappear {
+            previewController.stopPreview()
+        }
+    }
+
+    private var epgLivePreviewBanner: some View {
+        let previewChannel = selectedChannelForProgram ?? channelsToShow.first
+        let nowProg = previewChannel.flatMap { app.currentProgram(for: $0.id) }
+        let nextProg = previewChannel.flatMap { ch in
+            let now = Date()
+            return app.resolvedEPGPrograms(for: ch.id).first(where: { $0.startTime > now })
+        }
+
+        return HStack(spacing: 16) {
+            ZStack {
+                Color.black
+                if let eng = previewController.engine, previewController.hasFirstFrame {
+                    EnhancedAetherPlayerSurface(engine: eng, filterSpec: .bypass)
+                } else if previewController.isSuspended {
+                    Label("Paused while player is active", systemImage: "pause.circle")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                } else if previewController.isLoading {
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Label(previewController.errorMessage ?? "Muted Live Preview", systemImage: "tv")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            }
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .frame(height: 112)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75)
+            }
+
+            if let ch = previewChannel {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(ch.name)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text("MUTED PREVIEW")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background { Capsule().fill(Color.white.opacity(0.12)) }
+                    }
+                    if let nowProg {
+                        Text("NOW: \(nowProg.title)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    if let nextProg {
+                        Text("NEXT · \(TimeFormatting.shortClock(nextProg.startTime)): \(nextProg.title)")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
+                        Button("Watch Fullscreen", systemImage: "play.fill") {
+                            previewController.stopPreview()
+                            app.playChannel(ch)
+                        }
+                        .prismGlassButton(prominent: true)
+
+                        if let coordinator = app.activeCoordinator, !previewController.isSuspended {
+                            Button("Load Preview", systemImage: "arrow.clockwise") {
+                                previewController.preview(channel: ch, coordinator: coordinator)
+                            }
+                            .prismGlassButton(prominent: false)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                previewController.isPreviewEnabled = false
+                previewController.stopPreview()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .help("Hide Guide Preview")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Self.headerBarSurface)
     }
 
     // MARK: - Studio Controls Bar
@@ -295,6 +411,26 @@ struct EPGGuideView: View {
             }
 
             Spacer(minLength: 4)
+
+            guideChip(
+                title: "Preview",
+                icon: previewController.isPreviewEnabled ? "play.rectangle.fill" : "play.rectangle",
+                active: previewController.isPreviewEnabled,
+                tint: .accentColor
+            ) {
+                previewController.isPreviewEnabled.toggle()
+                if previewController.isPreviewEnabled {
+                    previewController.setSuspended(app.player.currentItem != nil || app.multiView.hasActiveStreams)
+                    if let ch = selectedChannelForProgram ?? channelsToShow.first,
+                       let coordinator = app.activeCoordinator,
+                       !previewController.isSuspended {
+                        previewController.preview(channel: ch, coordinator: coordinator)
+                    }
+                } else {
+                    previewController.stopPreview()
+                }
+            }
+            .help("Toggle muted live preview pane (pauses automatically while main player is active)")
 
             // Upcoming Kickoff Reminders Menu
             Menu {

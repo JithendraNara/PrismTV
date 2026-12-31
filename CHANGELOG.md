@@ -4,6 +4,18 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+## [1.0.3] - 2026-12-31
+
+### Added
+- Center Liquid Glass hero transport cluster (skip back/forward or prev/next channel flanking a large Play/Pause control) on regular and cinema-sized player stages.
+- Isolated 1 Hz smoothed `StreamInfoChipRow` (resolution, FPS, codec, HDR, EMA-smoothed bitrate, and `4K+` badge) rendered above the floating control bar without re-rendering open menus.
+- In-player quick-switch **Quality Variant** pill for channels with multiple feeds (e.g. `4K`, `FHD`, `HD`).
+- Collapsible muted **EPG Guide Live Preview** pane (`Preview` toggle in TV Guide) using a secondary `AetherEngine` instance that automatically suspends while the main player or Multi-View is active.
+- `PlayerMediaSwapper` 300ms cooldown guard across channel zaps, recall, quality switches, and episode navigation, paired with macOS VoiceOver swap announcements.
+
+### Changed
+- Live DVR timeshift scrubber uses calm whole-minute formatting past 60s, a 3s live-edge tolerance, and optimistic thumb placement while seeking to eliminate snap-back jitter.
+
 ## [1.0.2] - 2026-12-31
 
 ### Fixed

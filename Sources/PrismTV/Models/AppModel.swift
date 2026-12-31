@@ -100,6 +100,7 @@ final class AppModel {
     let spotlight = SpotlightCoordinator()
     var pendingDeepLink: PrismDeepLink? = nil
     @ObservationIgnored var hasBootstrapped: Bool = false
+    @ObservationIgnored var mediaSwapper = PlayerMediaSwapper()
     @ObservationIgnored var lastHandledDeepLink: (url: String, at: Date)? = nil
     @ObservationIgnored var playbackHoldOwners: Set<String> = []
     @ObservationIgnored var deferredSpotlightReindex: Bool = false
@@ -310,12 +311,20 @@ final class AppModel {
             self?.zapChannel(offset: offset)
         }
         player.onPlaySiblingEpisode = { [weak self] episode, series in
-            guard let self else { return }
+            guard let self, self.mediaSwapper.accept() else { return }
             self.playEpisode(
                 episode,
                 series: series,
                 siblings: self.player.episodeSiblings,
                 resumeFrom: 0
+            )
+            NSAccessibility.post(
+                element: NSApp as Any,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: episode.name,
+                    .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+                ]
             )
         }
         player.onVerifiedStreamMetrics = { [weak self] channelID, width, height, fps, bps in

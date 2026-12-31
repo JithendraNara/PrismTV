@@ -22,6 +22,8 @@ struct CinemaScrubberView: View {
 
     @State private var isDragging: Bool = false
     @State private var dragValue: Double = 0
+    @State private var pendingSeekTarget: Double?
+    @State private var pendingSeekSetAt: Date?
     @State private var isHoveringTrack: Bool = false
     @State private var hoverX: CGFloat?
     @State private var hoverSeconds: Double?
@@ -56,17 +58,30 @@ struct CinemaScrubberView: View {
     @ViewBuilder
     private var scrubberContent: some View {
         if isLive {
-            if let liveRange = clock.seekableLiveRange, liveRange.upperBound - liveRange.lowerBound > 3 {
+            if let liveRange = clock.seekableLiveRange, liveRange.upperBound - liveRange.lowerBound > LiveTimeshiftFormatting.liveEdgeToleranceSeconds {
+                let effectiveCurrent: Double = {
+                    if isDragging { return dragValue }
+                    if let target = pendingSeekTarget {
+                        let age = pendingSeekSetAt.map { Date().timeIntervalSince($0) } ?? 99
+                        if abs(clock.currentTime - target) > 2.5 && age < 2.0 {
+                            return min(max(target, liveRange.lowerBound), liveRange.upperBound)
+                        }
+                    }
+                    return min(max(clock.currentTime, liveRange.lowerBound), liveRange.upperBound)
+                }()
+                let effectiveBehind = max(clock.behindLiveSeconds, max(0, liveRange.upperBound - effectiveCurrent))
                 HStack(spacing: isCompact ? 8 : 12) {
-                    let behind = clock.behindLiveSeconds
-                    if behind > 4 {
-                        Button(action: onJumpToLive) {
+                    if let behindText = LiveTimeshiftFormatting.behindLiveLabel(seconds: effectiveBehind, compact: isCompact) {
+                        Button {
+                            pendingSeekTarget = liveRange.upperBound
+                            pendingSeekSetAt = Date()
+                            onJumpToLive()
+                        } label: {
                             HStack(spacing: 4) {
                                 Circle().fill(Color.orange).frame(width: 5.5, height: 5.5)
-                                Text(isCompact
-                                    ? "-\(TimeFormatting.playbackTime(behind))"
-                                    : "-\(TimeFormatting.playbackTime(behind)) · LIVE")
+                                Text(isCompact ? behindText : "\(behindText) · LIVE")
                                     .font(.caption2.monospacedDigit().weight(.bold))
+                                    .contentTransition(.numericText())
                                     .lineLimit(1)
                             }
                             .foregroundStyle(.white)
@@ -83,11 +98,20 @@ struct CinemaScrubberView: View {
                     }
 
                     tactileTrack(
-                        current: isDragging ? dragValue : min(max(clock.currentTime, liveRange.lowerBound), liveRange.upperBound),
+                        current: effectiveCurrent,
                         range: liveRange.lowerBound...liveRange.upperBound,
                         fillColor: Color.red,
                         showResident: false
                     )
+                }
+                .onChange(of: clock.currentTime) { _, now in
+                    if let target = pendingSeekTarget {
+                        let age = pendingSeekSetAt.map { Date().timeIntervalSince($0) } ?? 99
+                        if abs(now - target) <= 2.5 || age >= 2.0 {
+                            pendingSeekTarget = nil
+                            pendingSeekSetAt = nil
+                        }
+                    }
                 }
             } else {
                 HStack(spacing: isCompact ? 8 : 12) {
@@ -267,6 +291,8 @@ struct CinemaScrubberView: View {
                         let x = min(max(value.location.x, 0), width)
                         let sec = range.lowerBound + Double(x / width) * span
                         dragValue = sec
+                        pendingSeekTarget = sec
+                        pendingSeekSetAt = Date()
                         isDragging = false
                         onInteractionChange?(isHoveringTrack)
                         onSeek(sec)
