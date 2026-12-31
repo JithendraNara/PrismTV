@@ -60,11 +60,21 @@ PrismTV/
 
 ## Download
 
+### Option 1: Homebrew Cask (Recommended)
+
+```bash
+brew install --cask jithendranara/tap/prismtv
+```
+
+Upgrade later with `brew upgrade --cask jithendranara/tap/prismtv`.
+
+### Option 2: Direct DMG Download
+
 Download the latest Apple Silicon `.dmg` and checksum from [GitHub Releases](https://github.com/JithendraNara/PrismTV/releases/latest):
 
 ```bash
 # Verify checksum
-shasum -a 256 -c PrismTV-1.0.0-arm64.dmg.sha256
+shasum -a 256 -c PrismTV-<version>-arm64.dmg.sha256
 ```
 
 Drag **PrismTV.app** into **Applications**. Because community releases are ad-hoc signed (no Apple Developer ID notarization yet), if macOS warns that the app cannot be opened or is damaged, clear the quarantine attribute once:
