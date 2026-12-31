@@ -8,13 +8,51 @@ public final class PrismRCASFilter: CIFilter {
     @objc public dynamic var inputSharpness: NSNumber = 0.0
 
     private static let cachedKernel: CIKernel? = {
-        guard let url = Bundle.module.url(forResource: "PrismRCAS", withExtension: "metallib"),
+        guard let url = resolveMetallibURL(),
               let data = try? Data(contentsOf: url)
         else {
             return nil
         }
         return try? CIKernel(functionName: "prismRCAS", fromMetalLibraryData: data)
     }()
+
+    /// Resolves `PrismRCAS.metallib` safely across `.app` bundles (where `Contents/Resources/`
+    /// holds SwiftPM resource bundles even when classic `llbuild`'s `Bundle.module` only probes
+    /// the `.app` root and build runner path) as well as `swift test` and CLI invocations.
+    public static func resolveMetallibURL(
+        mainBundle: Bundle = .main,
+        resourceBundleName: String = "PrismTV_PrismTVCore"
+    ) -> URL? {
+        func findInBundleDir(_ bundleURL: URL) -> URL? {
+            if let url = Bundle(url: bundleURL)?.url(forResource: "PrismRCAS", withExtension: "metallib") {
+                return url
+            }
+            let direct = bundleURL.appendingPathComponent("PrismRCAS.metallib")
+            return FileManager.default.fileExists(atPath: direct.path) ? direct : nil
+        }
+
+        if let resourcesURL = mainBundle.resourceURL {
+            let nested = resourcesURL.appendingPathComponent("\(resourceBundleName).bundle", isDirectory: true)
+            if let url = findInBundleDir(nested) {
+                return url
+            }
+        }
+
+        if let direct = mainBundle.url(forResource: "PrismRCAS", withExtension: "metallib") {
+            return direct
+        }
+
+        let rootNested = mainBundle.bundleURL.appendingPathComponent("\(resourceBundleName).bundle", isDirectory: true)
+        if let url = findInBundleDir(rootNested) {
+            return url
+        }
+
+        if mainBundle.bundleURL.pathExtension.lowercased() != "app" {
+            return Bundle.module.url(forResource: "PrismRCAS", withExtension: "metallib")
+        }
+
+        return nil
+    }
 
     public static var isAvailable: Bool { cachedKernel != nil }
 

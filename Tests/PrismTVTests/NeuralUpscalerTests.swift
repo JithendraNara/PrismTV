@@ -270,10 +270,25 @@ struct NeuralUpscalerTests {
             isAudioOnly: false,
             activeSlotCount: 4,
             preferNativeHLS: false,
-            useFastZapFallback: true
+            useFastZapFallback: true,
+            isHLSSource: true
         )
         #expect(fourTile.liveEdgeCushionSeconds == 4.0)
         #expect(fourTile.liveJoinProfile == .fastZap)
+        #expect(fourTile.nativeRemoteHLS == false)
+        #expect(fourTile.maxConcurrentSourceRequests == 1)
+        #expect(fourTile.liveStartupGraceSeconds == 1.0)
+
+        let defaultTile = MultiViewTilePolicy.makeLoadOptions(
+            headers: [:],
+            isAudioOnly: false,
+            activeSlotCount: 1,
+            isHLSSource: false
+        )
+        #expect(defaultTile.nativeRemoteHLS == false)
+        #expect(defaultTile.liveJoinProfile == .fastZap)
+        #expect(defaultTile.maxConcurrentSourceRequests == nil)
+        #expect(defaultTile.liveStartupGraceSeconds == nil)
 
         #expect(MultiViewTilePolicy.allowsTilePostFilter(visibleSlotCount: 1, activeSlotCount: 1, hasExplicitCalibration: false) == true)
         #expect(MultiViewTilePolicy.allowsTilePostFilter(visibleSlotCount: 2, activeSlotCount: 1, hasExplicitCalibration: false) == false)
@@ -355,5 +370,48 @@ struct NeuralUpscalerTests {
         let medianMs = times[times.count / 2]
         print(String(format: "[Bench] Fused FSRCNNX 1080p->4K + RCAS + Deband + CfL chroma: median %.2f ms GPU (min %.2f, max %.2f)", medianMs, times.first!, times.last!))
         #expect(medianMs < 7.0, "Fused FSRCNNX 1080p->4K exceeded 7.0 ms/frame GPU budget: \(medianMs) ms")
+    }
+
+    @Test func prismRCASFilterResolvesMetallibFromAppResourcesWithoutCrashing() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("prismtv-rcas-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let infoPlist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>CFBundleIdentifier</key>
+          <string>com.example.mock</string>
+          <key>CFBundlePackageType</key>
+          <string>APPL</string>
+        </dict>
+        </plist>
+        """
+
+        // Mock app with Contents/Resources/PrismTV_PrismTVCore.bundle/PrismRCAS.metallib (no Info.plist in nested bundle).
+        let mockApp = root.appendingPathComponent("Mock.app", isDirectory: true)
+        let mockContents = mockApp.appendingPathComponent("Contents", isDirectory: true)
+        let mockResourceBundle = mockContents
+            .appendingPathComponent("Resources", isDirectory: true)
+            .appendingPathComponent("PrismTV_PrismTVCore.bundle", isDirectory: true)
+        try fm.createDirectory(at: mockResourceBundle, withIntermediateDirectories: true)
+        try Data(infoPlist.utf8).write(to: mockContents.appendingPathComponent("Info.plist"))
+        let expectedURL = mockResourceBundle.appendingPathComponent("PrismRCAS.metallib")
+        try Data("metallib".utf8).write(to: expectedURL)
+
+        let mockBundle = try #require(Bundle(url: mockApp))
+        let resolved = PrismRCASFilter.resolveMetallibURL(mainBundle: mockBundle)
+        #expect(resolved?.standardizedFileURL.resolvingSymlinksInPath() == expectedURL.standardizedFileURL.resolvingSymlinksInPath())
+
+        // Empty .app must return nil cleanly without triggering Bundle.module's fatalError.
+        let emptyApp = root.appendingPathComponent("Empty.app", isDirectory: true)
+        let emptyContents = emptyApp.appendingPathComponent("Contents", isDirectory: true)
+        try fm.createDirectory(at: emptyContents.appendingPathComponent("Resources", isDirectory: true), withIntermediateDirectories: true)
+        try Data(infoPlist.utf8).write(to: emptyContents.appendingPathComponent("Info.plist"))
+
+        let emptyBundle = try #require(Bundle(url: emptyApp))
+        #expect(PrismRCASFilter.resolveMetallibURL(mainBundle: emptyBundle) == nil)
     }
 }
