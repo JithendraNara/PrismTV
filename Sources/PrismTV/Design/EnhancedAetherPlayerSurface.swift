@@ -18,6 +18,10 @@ final class EnhancedVideoContainerView: NSView {
 
     override var mouseDownCanMoveWindow: Bool { false }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
     override init(frame frameRect: NSRect) {
         self.playerView = AetherPlayerView(frame: NSRect(origin: .zero, size: frameRect.size))
         super.init(frame: frameRect)

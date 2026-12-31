@@ -67,7 +67,7 @@ public struct CinemaStageSafeLayout: Equatable, Sendable {
 
         let topInset: CGFloat = isEmbedded
             ? (tier == .compact ? 8 : 10)
-            : (isNativeFullscreen ? 18 : 36)
+            : (isNativeFullscreen ? 42 : 36)
         self.topBarTopInset = topInset
 
         let topBarHeight: CGFloat = tier == .compact ? 42 : 46

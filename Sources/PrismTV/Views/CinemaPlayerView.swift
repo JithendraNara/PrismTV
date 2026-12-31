@@ -19,10 +19,12 @@ struct CinemaPlayerView: View {
     @State private var showHUD: Bool = true
     @State private var hudHideTask: Task<Void, Never>?
     @State private var isHoveringTopChrome: Bool = false
+    @State private var isHoveringCenterChrome: Bool = false
     @State private var isHoveringBottomChrome: Bool = false
     @State private var isHoveringPanel: Bool = false
     @State private var isInteractingWithScrubber: Bool = false
     @State private var isHoveringVolumeCluster: Bool = false
+    @State private var isTrackingMenu: Bool = false
     @State private var lastHoverPoint: CGPoint? = nil
     @State private var lastWakeTime: Date = .distantPast
     @State private var measuredTopBarHeight: CGFloat = 0
@@ -42,7 +44,7 @@ struct CinemaPlayerView: View {
     }
 
     private var isHoveringAnyChrome: Bool {
-        isHoveringTopChrome || isHoveringBottomChrome || isHoveringPanel || isInteractingWithScrubber
+        isHoveringTopChrome || isHoveringCenterChrome || isHoveringBottomChrome || isHoveringPanel || isInteractingWithScrubber
     }
 
     private var activeChannelEPG: StalkerEPGProgram? {
@@ -74,6 +76,7 @@ struct CinemaPlayerView: View {
     var hudVisible: Bool {
         showHUD
             || isHoveringAnyChrome
+            || isTrackingMenu
             || !player.isPlaying
             || player.errorMessage != nil
             || player.currentItem?.isRadio == true
@@ -103,6 +106,20 @@ struct CinemaPlayerView: View {
                         .frame(width: stageSize.width, height: stageSize.height)
                         .clipped()
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if let item = player.currentItem,
+                       !item.isRadio && ownsVideoSurface && !item.isLive && !player.mediaChapters.isEmpty && player.errorMessage == nil {
+                        SkipIntroOverlayPill(
+                            clock: player.engine.clock,
+                            chapters: player.mediaChapters
+                        ) { target in
+                            player.seek(to: target)
+                            wakeHUD()
+                        }
+                        .padding(.trailing, safeLayout.horizontalPadding)
+                        .padding(.bottom, hudVisible ? measuredBottomBarHeight + safeLayout.bottomBarBottomInset + 16 : 28)
+                    }
+                }
         }
         .background(Color.black)
         .environment(\.colorScheme, .dark)
@@ -111,13 +128,24 @@ struct CinemaPlayerView: View {
             case .active(let location):
                 handlePointerHover(at: location)
             case .ended:
+                guard !isTrackingMenu else { return }
                 isHoveringTopChrome = false
+                isHoveringCenterChrome = false
                 isHoveringBottomChrome = false
                 isHoveringPanel = false
                 isHoveringVolumeCluster = false
                 lastHoverPoint = nil
                 scheduleHUDHide(after: 0.45)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
+            isTrackingMenu = true
+            hudHideTask?.cancel()
+            showHUD = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+            isTrackingMenu = false
+            scheduleHUDHide()
         }
         .onChange(of: hasAnyFloatingPanelOpen) { _, open in
             if !open {
@@ -128,6 +156,7 @@ struct CinemaPlayerView: View {
         .onChange(of: hudVisible) { _, visible in
             if !visible {
                 isHoveringTopChrome = false
+                isHoveringCenterChrome = false
                 isHoveringBottomChrome = false
                 isHoveringVolumeCluster = false
                 scrubberPreviewExtraHeight = 0
@@ -541,9 +570,15 @@ struct CinemaPlayerView: View {
                         .zIndex(28)
                 }
 
-                // Unified Top-Center Notification Stack (never overlaps itself or top HUD!)
-                topNotificationStack(item: item, safeLayout: safeLayout)
-                    .zIndex(21)
+                // Unified Top-Center Notification Stack (mounted only when an alert/OSD is active)
+                let hasInteractiveToast = player.upscaleCompareMode == .originalFull
+                    || player.recordingNotice != nil
+                    || player.snapshotNotice != nil
+                if hasInteractiveToast || player.osdMessage != nil {
+                    topNotificationStack(item: item, safeLayout: safeLayout)
+                        .allowsHitTesting(hasInteractiveToast)
+                        .zIndex(21)
+                }
 
                 // Direct Numeric Channel Tuner OSD (top-trailing)
                 if !app.numericChannelBuffer.isEmpty {
@@ -567,41 +602,8 @@ struct CinemaPlayerView: View {
                         .zIndex(14)
                 }
 
-                if !item.isRadio && ownsVideoSurface && !item.isLive && !player.mediaChapters.isEmpty && player.errorMessage == nil {
-                VStack {
-                    Spacer(minLength: 0)
-                    HStack {
-                        Spacer(minLength: 0)
-                        SkipIntroOverlayPill(
-                            clock: player.engine.clock,
-                            chapters: player.mediaChapters
-                        ) { target in
-                            player.seek(to: target)
-                            wakeHUD()
-                        }
-                    }
-                    .padding(.trailing, safeLayout.horizontalPadding)
-                    .padding(.bottom, (hudVisible ? measuredBottomBarHeight + safeLayout.bottomBarBottomInset + 16 : 28))
-                }
-                .zIndex(14)
-            }
-
-            // Floating HUD (Top Split Pills + Centered Non-Overlapping Bottom Liquid Glass Bar)
+                // Floating HUD (Top Split Pills + Center Hero Transport + Bottom Liquid Glass Bar)
                 if hudVisible && (ownsVideoSurface || item.isRadio) {
-                    if tier >= .regular
-                        && !item.isRadio
-                        && ownsVideoSurface
-                        && !player.isBusy
-                        && !player.isBuffering
-                        && player.errorMessage == nil
-                        && !player.showChannelDrawer
-                        && !player.showStatsOverlay
-                        && !player.showShortcutsOverlay {
-                        centerLiquidGlassTransport(item: item, tier: tier)
-                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                            .zIndex(14)
-                    }
-
                     hudOverlay(item: item, safeLayout: safeLayout)
                         .transition(.opacity)
                         .zIndex(15)
@@ -610,7 +612,7 @@ struct CinemaPlayerView: View {
                 // Floating "Stats for Nerds" Card (suppressed on narrow stages while right inspector is open)
                 let hideStatsForNarrowPanel = stageSize.width < 700
                     && (player.showTuningPopover || player.showUpscalePopover || player.showSubtitleStudio || player.showChannelDrawer)
-                if player.showStatsOverlay && !hideStatsForNarrowPanel {
+                if player.showStatsOverlay && !hideStatsForNarrowPanel && (ownsVideoSurface || item.isRadio) {
                     VStack {
                         HStack {
                             statsForNerdsCard(safeLayout: safeLayout)
@@ -627,7 +629,7 @@ struct CinemaPlayerView: View {
                 }
 
                 // Floating Dark Glass Live Upscale & Clarity Studio Card
-                if player.showUpscalePopover && !item.isRadio {
+                if player.showUpscalePopover && !item.isRadio && ownsVideoSurface {
                     VStack {
                         HStack {
                             Spacer(minLength: 0)
@@ -644,7 +646,7 @@ struct CinemaPlayerView: View {
                 }
 
                 // Floating Dark Glass Broadcast Tuning Card (scroll-safe & stage-clamped)
-                if player.showTuningPopover {
+                if player.showTuningPopover && (ownsVideoSurface || item.isRadio) {
                     VStack {
                         HStack {
                             Spacer(minLength: 0)
@@ -661,7 +663,7 @@ struct CinemaPlayerView: View {
                 }
 
                 // Floating Liquid Glass Subtitle Studio (AI Translate | Appearance | Tracks & Sync)
-                if player.showSubtitleStudio && !item.isRadio {
+                if player.showSubtitleStudio && !item.isRadio && ownsVideoSurface {
                     VStack {
                         HStack {
                             Spacer(minLength: 0)
@@ -916,6 +918,22 @@ struct CinemaPlayerView: View {
             .padding(.horizontal, hPad)
             .padding(.top, safeLayout.topBarTopInset)
             .onHover { isHoveringTopChrome = $0 }
+
+            Spacer(minLength: 4)
+
+            if tier >= .regular
+                && !item.isRadio
+                && ownsVideoSurface
+                && !player.isBusy
+                && !player.isBuffering
+                && player.errorMessage == nil
+                && !player.showChannelDrawer
+                && !player.showStatsOverlay
+                && !player.showShortcutsOverlay {
+                centerLiquidGlassTransport(item: item, tier: tier)
+                    .onHover { isHoveringCenterChrome = $0 }
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            }
 
             Spacer(minLength: 4)
 
@@ -2677,6 +2695,7 @@ struct CinemaPlayerView: View {
             await MainActor.run {
                 if player.isPlaying
                     && !isHoveringAnyChrome
+                    && !isTrackingMenu
                     && !player.showTuningPopover
                     && !player.showUpscalePopover
                     && !player.showSubtitleStudio

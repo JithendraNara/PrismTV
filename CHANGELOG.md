@@ -4,6 +4,14 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+## [1.0.5] - 2026-12-31
+
+### Fixed
+- Restored fullscreen HUD interaction by moving `CinemaPlayerView` into an overlay over a hit-test-disabled `NavigationSplitView` while in Theatre/Fullscreen mode and returning `nil` from `EnhancedVideoContainerView.hitTest(_:)`.
+- Kept HUD controls visible while tracking native `NSMenu` popups (`More`, `Audio`, `Subtitles`) and hovering the center hero transport cluster, which now renders inside `hudOverlay`.
+- Raised native fullscreen `topBarTopInset` from `18` to `42` pt (`CinemaStageSafeLayout`) to clear macOS's auto-revealed fullscreen menu bar/titlebar zone.
+- Deduplicated floating player overlays (`Stats for Nerds`, `Upscaler Studio`, `Broadcast Tuning`, `Subtitle Studio`) by gating on `ownsVideoSurface` (or radio), mounted `topNotificationStack` only when a toast/OSD is active, moved `SkipIntroOverlayPill` into a tight bottom-trailing stage overlay, and updated the Upscale Studio deck tooltip to match keyboard shortcuts (`U` cycles mode, `Shift+U` A/B).
+
 ## [1.0.4] - 2026-12-31
 
 ### Added

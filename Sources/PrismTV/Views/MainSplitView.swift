@@ -37,17 +37,20 @@ struct MainSplitView: View {
                 toolbarItems
             }
             .toolbarVisibility(inTheatreMode ? .hidden : .visible, for: .windowToolbar)
-
-            // True edge-to-edge Cinema Theatre overlay when expanded or playing Movie/Series/Catch-Up.
-            if inTheatreMode {
-                CinemaPlayerView(
-                    app: app,
-                    isEmbedded: false,
-                    ownsVideoSurface: app.activeVideoSurfacePlacement == .theatre
-                )
-                .ignoresSafeArea()
-                .transition(.opacity)
-                .zIndex(50)
+            .opacity(inTheatreMode ? 0 : 1)
+            .allowsHitTesting(!inTheatreMode)
+            .accessibilityHidden(inTheatreMode)
+            .overlay {
+                // True edge-to-edge Cinema Theatre overlay when expanded or playing Movie/Series/Catch-Up.
+                if inTheatreMode {
+                    CinemaPlayerView(
+                        app: app,
+                        isEmbedded: false,
+                        ownsVideoSurface: app.activeVideoSurfacePlacement == .theatre
+                    )
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                }
             }
 
             // Floating Live Kickoff Reminder Alert Banner (ad-hoc-safe guaranteed delivery)

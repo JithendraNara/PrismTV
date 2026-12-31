@@ -217,7 +217,7 @@ struct LiveBroadcastDeckView: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
-                .help("Open Live AI & Metal Upscaler Studio (U)")
+                .help("Open Upscale Studio (U cycles mode · Shift+U A/B)")
 
                 Button {
                     prismAnimate(reduceMotion, .easeInOut(duration: 0.14)) {
