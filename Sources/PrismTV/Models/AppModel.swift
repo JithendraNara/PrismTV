@@ -101,6 +101,8 @@ final class AppModel {
     var pendingDeepLink: PrismDeepLink? = nil
     @ObservationIgnored var hasBootstrapped: Bool = false
     @ObservationIgnored var lastHandledDeepLink: (url: String, at: Date)? = nil
+    @ObservationIgnored var playbackHoldOwners: Set<String> = []
+    @ObservationIgnored var deferredSpotlightReindex: Bool = false
     let httpClient: StalkerHTTPClient
     let player: PlayerController
     let multiView: MultiViewController
@@ -403,10 +405,19 @@ final class AppModel {
         player.onLiveActivityChanged = { [weak self] item in
             guard let self else { return }
             self.spotlight.publishNowPlayingActivity(item: item, portalID: self.activePortalID)
+            if item == nil {
+                self.setPlaybackHold(false, owner: "primary-player")
+            }
             guard let coordinator = self.activeCoordinator else { return }
             Task {
                 await coordinator.notifyPlaybackActivity(kind: item?.kind, itemID: item?.itemID)
             }
+        }
+        player.onPlaybackActiveChanged = { [weak self] active in
+            self?.setPlaybackHold(active, owner: "primary-player")
+        }
+        multiView.onActiveStreamsChanged = { [weak self] active in
+            self?.setPlaybackHold(active, owner: "multi-view")
         }
         player.onPlaybackDiagnostic = { [weak self] outcome, detail in
             guard let self else { return }

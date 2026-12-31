@@ -144,6 +144,18 @@ final class MultiViewSlot: Identifiable {
     @ObservationIgnored private var hadPlayedFrame: Bool = false
     @ObservationIgnored private var isReconnecting: Bool = false
     @ObservationIgnored private var loadGeneration: UInt64 = 0
+    @ObservationIgnored private var registeredLogSecrets: Set<String> = []
+
+    private func updateRegisteredLogSecrets(url: URL?, headers: [String: String] = [:]) {
+        for secret in registeredLogSecrets {
+            EngineLog.unregisterSecret(secret)
+        }
+        registeredLogSecrets.removeAll(keepingCapacity: true)
+        guard let url else { return }
+        for secret in EngineLogSecretExtractor.secrets(for: url, headers: headers) where EngineLog.registerSecret(secret) {
+            registeredLogSecrets.insert(secret)
+        }
+    }
 
     var resolutionBadge: String? {
         let h: Int
@@ -163,6 +175,7 @@ final class MultiViewSlot: Identifiable {
 
     init(slotIndex: Int) {
         self.id = slotIndex
+        AetherAbandonedCaches.markSessionCreated()
         do {
             let eng = try AetherEngine()
             eng.nativeAudioSessionActivationEnabled = (slotIndex == 0)
@@ -347,6 +360,7 @@ final class MultiViewSlot: Identifiable {
         loadGeneration &+= 1
         let gen = loadGeneration
 
+        let wasActive = self.channel != nil
         self.channel = channel
         self.resolveIndexed = resolveIndexed
         self.activeServerIndex = max(0, serverIndex)
@@ -365,6 +379,10 @@ final class MultiViewSlot: Identifiable {
         self.videoWidth = 0
         self.videoHeight = 0
 
+        if wasActive {
+            engine.prepareForItemReplacement()
+        }
+
         let requestedIdx = max(0, serverIndex)
         loadTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -378,9 +396,11 @@ final class MultiViewSlot: Identifiable {
                     headers: stream.headers,
                     isAudioOnly: channel.isRadio,
                     activeSlotCount: self.lastActiveSlotCount,
-                    preferNativeHLS: false
+                    preferNativeHLS: false,
+                    isHLSSource: stream.url.pathExtension.lowercased() == "m3u8"
                 )
 
+                self.updateRegisteredLogSecrets(url: stream.url, headers: stream.headers)
                 try await self.engine.load(url: stream.url, options: options)
                 guard !Task.isCancelled, gen == self.loadGeneration else { return }
                 self.engine.volume = self.lastAudioActive ? self.lastMasterVolume : 0
@@ -394,12 +414,14 @@ final class MultiViewSlot: Identifiable {
                 if let stream = try? await resolveIndexed(requestedIdx), !Task.isCancelled, gen == self.loadGeneration {
                     self.activeServerIndex = stream.activeSourceIndex
                     self.totalServerCount = max(self.totalServerCount, stream.totalSources)
+                    let isHLS = stream.url.pathExtension.lowercased() == "m3u8"
                     let fallbackOpts = MultiViewTilePolicy.makeLoadOptions(
                         headers: stream.alternateHeaders,
                         isAudioOnly: channel.isRadio,
                         activeSlotCount: self.lastActiveSlotCount,
-                        preferNativeHLS: stream.url.pathExtension.lowercased() == "m3u8",
-                        useFastZapFallback: true
+                        preferNativeHLS: isHLS,
+                        useFastZapFallback: true,
+                        isHLSSource: isHLS
                     )
                     if (try? await self.engine.load(url: stream.url, options: fallbackOpts)) != nil {
                         self.engine.volume = self.lastAudioActive ? self.lastMasterVolume : 0
@@ -447,6 +469,7 @@ final class MultiViewSlot: Identifiable {
         hadPlayedFrame = false
         isReconnecting = false
         engine.stop()
+        updateRegisteredLogSecrets(url: nil)
         channel = nil
         resolveIndexed = nil
         isLoading = false
@@ -473,6 +496,7 @@ final class MultiViewController {
     var isAllMuted: Bool = false
     var masterVolume: Float = 1.0
     var audioFollowsHover: Bool = false
+    @ObservationIgnored var onActiveStreamsChanged: (@MainActor (Bool) -> Void)?
 
     var orderedSlots: [MultiViewSlot] {
         slotOrder.map { slots[$0] }
@@ -619,6 +643,7 @@ final class MultiViewController {
             try await coordinator.resolveLiveChannel(channel, preferredSourceIndex: idx)
         }
         applyAudioFocus()
+        onActiveStreamsChanged?(hasActiveStreams)
     }
 
     func clearSlot(_ visualPosition: Int) {
@@ -643,6 +668,7 @@ final class MultiViewController {
             }
         }
         applyAudioFocus()
+        onActiveStreamsChanged?(hasActiveStreams)
     }
 
     func stopAll() {
@@ -652,6 +678,7 @@ final class MultiViewController {
         secondaryAudioSlotID = nil
         slotOrder = [0, 1, 2, 3]
         focusedSlotID = 0
+        onActiveStreamsChanged?(false)
     }
 
     func exceedsConnectionLimit(maxConnections: Int?) -> Bool {

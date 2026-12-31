@@ -6,9 +6,28 @@ import StalkerKit
 import SwiftUI
 
 extension AppModel {
-    // MARK: - CoreSpotlight & prismtv:// Deep Links
+    // MARK: - Playback Activity Hold & CoreSpotlight / prismtv:// Deep Links
+
+    /// Defers background CoreSpotlight reindexing while any live/VOD/Multi-View surface is active
+    /// so indexing work never hitches video frames.
+    func setPlaybackHold(_ active: Bool, owner: String) {
+        PlaybackDisplaySleepGuard.shared.setPlaying(active, owner: owner)
+        if active {
+            playbackHoldOwners.insert(owner)
+        } else {
+            playbackHoldOwners.remove(owner)
+            if playbackHoldOwners.isEmpty && deferredSpotlightReindex {
+                deferredSpotlightReindex = false
+                triggerSpotlightReindex()
+            }
+        }
+    }
 
     func triggerSpotlightReindex() {
+        guard playbackHoldOwners.isEmpty else {
+            deferredSpotlightReindex = true
+            return
+        }
         var epgNow: [String: String] = [:]
         for channel in allLiveChannels {
             if let prog = currentProgram(for: channel.id) {

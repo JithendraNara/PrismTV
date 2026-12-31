@@ -329,6 +329,43 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Engine & Dynamic Range") {
+                Picker("Untagged Video Color", selection: $app[preference: \.untaggedVideoColor]) {
+                    ForEach(PrismPreferences.UntaggedVideoColorMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                Text("Fixes washed-out untagged HDR10 or HLG sports feeds that omit color metadata.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("Dolby Vision", selection: $app[preference: \.dolbyVisionMode]) {
+                    ForEach(PrismPreferences.DolbyVisionMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("Audio Output Bridge", selection: $app[preference: \.audioBridgePreference]) {
+                    ForEach(PrismPreferences.AudioBridgePreference.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("Stream Probe Depth", selection: $app[preference: \.streamProbeProfile]) {
+                    ForEach(PrismPreferences.StreamProbeProfile.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("VOD Forward Buffer", selection: $app[preference: \.vodForwardBufferSegments]) {
+                    Text("Automatic").tag(0)
+                    Text("10 segments").tag(10)
+                    Text("20 segments").tag(20)
+                    Text("40 segments").tag(40)
+                    Text("60 segments").tag(60)
+                }
+            }
+
             Section("Track Preferences") {
                 TextField("Preferred Audio Language (ISO code)", text: $app[preference: \.preferredAudioLanguage], prompt: Text("en"))
 

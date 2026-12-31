@@ -359,6 +359,18 @@ final class PlayerController {
     @ObservationIgnored var loadAttemptGeneration: UInt64 = 0
     @ObservationIgnored var liveReconnectTracker = LiveReconnectTracker()
     @ObservationIgnored var liveReconnectTask: Task<Void, Never>?
+    @ObservationIgnored var inSessionLiveRecoveryTask: Task<Void, Never>?
+    @ObservationIgnored var liveSourceRecoveryBudget = LiveSourceRecoveryBudget()
+    @ObservationIgnored var liveSourceRecoveryIsChecking: Bool = false
+    @ObservationIgnored var unrequestedPauseTask: Task<Void, Never>?
+    @ObservationIgnored var startupWatchdogTask: Task<Void, Never>?
+    var isPauseRequested: Bool = false
+    var isShowingUnrequestedPauseBuffering: Bool = false
+    @ObservationIgnored var isWindowSeekPending: Bool = false
+    @ObservationIgnored var didAttemptAudioDropRecovery: Bool = false
+    @ObservationIgnored var registeredLogSecrets: Set<String> = []
+    @ObservationIgnored var trackCarry = TrackCarryOver()
+    @ObservationIgnored var pendingCarriedTrackApplication: Bool = false
     @ObservationIgnored var healthyPlaybackResetTask: Task<Void, Never>?
     @ObservationIgnored var recentLiveStallTimestamps: [Date] = []
     @ObservationIgnored var activeLiveStallStartedAt: Date?
@@ -408,11 +420,13 @@ final class PlayerController {
     @ObservationIgnored var onRememberChannelSubtitleLang: (@MainActor (String, String?) -> Void)?
     @ObservationIgnored var onRememberChannelCalibration: (@MainActor (String, PictureCalibration) -> Void)?
     @ObservationIgnored var onLiveActivityChanged: (@MainActor (NowPlayingItem?) -> Void)?
+    @ObservationIgnored var onPlaybackActiveChanged: (@MainActor (Bool) -> Void)?
     @ObservationIgnored var onPlaybackDiagnostic: (@MainActor (_ outcome: String, _ detail: String) -> Void)?
 
     @ObservationIgnored let engineLogBuffer = EngineLogBuffer()
 
     init() {
+        AetherAbandonedCaches.markSessionCreated()
         do {
             let eng = try AetherEngine()
             eng.nativeAudioSessionActivationEnabled = true
@@ -616,6 +630,29 @@ final class PlayerController {
                 self.playbackPhase = phase
                 self.updateBufferingHelperTimer(for: phase)
                 self.handleLiveAdaptiveBufferPhaseChange(from: previousPhase, to: phase)
+                if phase == .paused {
+                    if LivePauseRecoveryPolicy.isUnrequestedLivePause(
+                        isLive: self.currentItem?.isLive == true,
+                        hasFirstFrame: self.hasFirstFrame,
+                        isPauseRequested: self.isPauseRequested,
+                        isPiPActive: self.pip.isPiPActive,
+                        hasError: self.errorMessage != nil
+                    ) {
+                        self.recoverUnrequestedLivePause()
+                    }
+                } else if phase == .playing {
+                    self.cancelUnrequestedLivePauseRecovery()
+                    self.isShowingUnrequestedPauseBuffering = false
+                    self.isWindowSeekPending = false
+                }
+                switch phase {
+                case .playing, .loading, .rebuffering, .seeking, .stalled:
+                    self.onPlaybackActiveChanged?(true)
+                case .idle, .paused, .ended, .error:
+                    if !self.isShowingUnrequestedPauseBuffering {
+                        self.onPlaybackActiveChanged?(false)
+                    }
+                }
             }
             .store(in: &cancellables)
 
@@ -649,9 +686,14 @@ final class PlayerController {
             .store(in: &cancellables)
 
         engine.$audioDelivery
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] delivery in
-                self?.audioDelivery = delivery
+                guard let self else { return }
+                self.audioDelivery = delivery
+                if delivery == .droppedNoPipeline {
+                    self.handleAudioDroppedIfNeeded()
+                }
             }
             .store(in: &cancellables)
 
@@ -676,6 +718,8 @@ final class PlayerController {
                 self.hasFirstFrame = ready
                 if ready {
                     self.hadPlayedFrameForCurrentItem = true
+                    self.startupWatchdogTask?.cancel()
+                    self.startupWatchdogTask = nil
                     self.resetBufferingHelperTimer()
                     if self.isHoldingTransitionFrame {
                         self.engine.releaseOutgoingPicture()
@@ -905,6 +949,27 @@ final class PlayerController {
             }
             .store(in: &cancellables)
 
+        // In-session recovery contract: try retryLiveSourceRecovery() before tearing down for a full retune.
+        engine.liveSourceReplayExhausted
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.handleLiveSourceReplayExhausted()
+            }
+            .store(in: &cancellables)
+
+        engine.liveResumeClamped
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] clamp in
+                guard let self, clamp.skippedSeconds >= 60 else { return }
+                let minutes = max(1, Int((clamp.skippedSeconds / 60.0).rounded()))
+                self.flashOSD(
+                    symbol: "clock.arrow.2.circlepath",
+                    title: "Live Window Updated",
+                    subtitle: "Skipped \(minutes)m forward"
+                )
+            }
+            .store(in: &cancellables)
+
         // AE#792: mid-session HTTP 401/403 refusal on rotating tokens -> proactively refresh link.
         engine.sourceAuthorizationRefused
             .receive(on: DispatchQueue.main)
@@ -941,12 +1006,19 @@ final class PlayerController {
         resolveStream: @escaping @MainActor () async throws -> ResolvedStream
     ) async {
         // Hold the outgoing broadcast frame across channel zaps so the stage never flashes black.
+        // Do not combine holdOutgoingPicture(on:) with prepareForItemReplacement() on the same swap.
         if hasFirstFrame, currentItem?.isRadio == false, !item.isRadio, !pip.isPiPActive {
             outgoingStillView.videoGravity = aspectMode.videoGravity
             isHoldingTransitionFrame = await engine.holdOutgoingPicture(on: outgoingStillView)
+            if !isHoldingTransitionFrame {
+                engine.prepareForItemReplacement()
+            }
         } else {
             engine.releaseOutgoingPicture()
             isHoldingTransitionFrame = false
+            if currentItem != nil, currentItem?.isRadio == false, !item.isRadio, !pip.isPiPActive {
+                engine.prepareForItemReplacement()
+            }
         }
 
         // Save progress of previous item and finalize any active recording before switching.
@@ -961,6 +1033,19 @@ final class PlayerController {
 
         // Server hops / retunes of the same item keep the original start time.
         let isSameItemAndServer = currentItem?.itemID == item.itemID && requestedServerIndex == max(0, initialServerIndex)
+        let isSameChannel = currentItem?.itemID == item.itemID
+        let isSameSeriesEpisode: Bool
+        if case .episode = item, let prevSeries = activeSeriesForQueue, let nextSeries = seriesForQueue {
+            isSameSeriesEpisode = prevSeries.id == nextSeries.id
+        } else {
+            isSameSeriesEpisode = false
+        }
+        if isSameChannel || isSameSeriesEpisode {
+            pendingCarriedTrackApplication = (trackCarry.audio != nil || trackCarry.subtitle != nil)
+        } else {
+            trackCarry = TrackCarryOver()
+            pendingCarriedTrackApplication = false
+        }
         if currentItem?.itemID != item.itemID || currentItemStartedAt == nil {
             currentItemStartedAt = Date()
         }
@@ -982,6 +1067,10 @@ final class PlayerController {
         cancelLiveReconnectTasks(resetTracker: true)
         resetAdaptiveBufferSessionState()
         hadPlayedFrameForCurrentItem = false
+        didAttemptAudioDropRecovery = false
+        isPauseRequested = false
+        isShowingUnrequestedPauseBuffering = false
+        isWindowSeekPending = false
         prewarmedEpisodeID = nil
         retuneCount = 0
         lastRetuneAt = nil
@@ -1064,6 +1153,9 @@ final class PlayerController {
         cancelLiveReconnectTasks(resetTracker: true)
         resetAdaptiveBufferSessionState()
         hadPlayedFrameForCurrentItem = false
+        isPauseRequested = false
+        isShowingUnrequestedPauseBuffering = false
+        isWindowSeekPending = false
         retuneCount = 0
         headerAttempt = 0
         backupURLIndex = 0
@@ -1292,7 +1384,11 @@ final class PlayerController {
     }
 
     private func handleLiveAdaptiveBufferPhaseChange(from previous: PlaybackPhase, to next: PlaybackPhase) {
-        guard case .channel = currentItem, hasFirstFrame, !retuneInFlight else { return }
+        guard case .channel = currentItem,
+              hasFirstFrame,
+              !retuneInFlight,
+              !isPauseRequested,
+              !isWindowSeekPending else { return }
         let wasBuffering = isBufferingPhase(previous)
         let nowBuffering = isBufferingPhase(next)
 
@@ -1556,19 +1652,16 @@ final class PlayerController {
                 }
             }
 
-            // Route Live TV through AetherEngine's HLSLiveIngestReader whenever clarity scaling, deinterlacing,
-            // anti-buffer cushion, or audio DSP is enabled. For VOD/Catch-Up .m3u8 playlists, keep native HLS
-            // unless FFmpeg ingest or DSP shaping is required.
+            // Keep nativeRemoteHLS off by default for Live TV (AVPlayer plays some IPTV HLS channels
+            // as audio-only, whereas AetherEngine's ingest decodes them). Automatic fallback in
+            // attemptAutomaticRecovery promotes to nativeRemoteHLS only when ingest explicitly refuses.
+            // For VOD/Catch-Up .m3u8 playlists, keep native HLS unless FFmpeg ingest or DSP shaping is required.
             let isM3U8 = targetURL.pathExtension.lowercased() == "m3u8"
             let shouldUseNativeHLS: Bool
             if forceNativeRemoteHLSFallback && isM3U8 && !stream.isAudioOnly {
                 shouldUseNativeHLS = true
             } else if stream.isLive {
-                let needsLiveEnginePipeline = forceFFmpegIngest
-                    || liveClarityMode != .nativeBypass
-                    || activeLiveBuffer.cushionSeconds > 4.0
-                    || shaping.isActive
-                shouldUseNativeHLS = !needsLiveEnginePipeline && !stream.isAudioOnly && isM3U8
+                shouldUseNativeHLS = false
             } else {
                 let needsVODEnginePipeline = forceFFmpegIngest || shaping.isActive
                 shouldUseNativeHLS = !needsVODEnginePipeline && !stream.isAudioOnly && isM3U8
@@ -1584,9 +1677,49 @@ final class PlayerController {
                 options.liveJoinProfile = activeLiveBuffer.useFastZapJoin ? .fastZap : .standard
                 options.liveJoinStartsImmediately = activeLiveBuffer.startImmediatelyAtJoin
                 options.nativeRemoteHLSReadinessBudgetSeconds = 10.0
+                options.hostRetriesExhaustedLiveReplay = true
+                if isM3U8 {
+                    // Single-connection IPTV origins can kick parallel HLS segment prefetchers (403/509),
+                    // and waiting one extra segment avoids the immediate ~2s post-start rebuffer on .fastZap.
+                    options.maxConcurrentSourceRequests = 1
+                    options.liveStartupGraceSeconds = 1.0
+                }
                 if activePreferences.liveDVRWindowSeconds > 0 {
                     options.dvrWindowSeconds = Double(activePreferences.liveDVRWindowSeconds)
+                    options.liveDVRByteBudget = 2 << 30
                 }
+            } else {
+                if activePreferences.vodForwardBufferSegments > 0 {
+                    options.forwardBufferSegments = activePreferences.vodForwardBufferSegments
+                }
+                // Cap VOD tmp/ session cache at 512 MiB unless a larger forward buffer was requested.
+                options.sessionCacheByteBudget = activePreferences.vodForwardBufferSegments > 40 ? nil : (512 << 20)
+            }
+
+            switch activePreferences.untaggedVideoColor {
+            case .standard: options.untaggedVideoColor = .standard
+            case .hdr10: options.untaggedVideoColor = .hdr10
+            case .hlg: options.untaggedVideoColor = .hlg
+            }
+            switch activePreferences.dolbyVisionMode {
+            case .automatic: options.dolbyVisionHandling = .automatic
+            case .baseLayerOnlyForProfile7: options.dolbyVisionHandling = .baseLayerOnlyForProfile7
+            case .baseLayerOnly: options.dolbyVisionHandling = .baseLayerOnly
+            }
+            switch activePreferences.audioBridgePreference {
+            case .surroundCompat: options.audioBridgeMode = .surroundCompat
+            case .lossless: options.audioBridgeMode = .lossless
+            }
+            if let probeSize = activePreferences.streamProbeProfile.probesizeBytes {
+                options.probesize = probeSize
+            }
+            if let analyzeDuration = activePreferences.streamProbeProfile.maxAnalyzeDurationMicroseconds {
+                options.maxAnalyzeDuration = analyzeDuration
+            }
+
+            updateRegisteredLogSecrets(url: targetURL, headers: headers)
+            if trackCarry.audio != nil || trackCarry.subtitle != nil {
+                pendingCarriedTrackApplication = true
             }
             if let audioLang = channelPreferredAudioToken ?? activePreferences.preferredAudioLanguage.nilIfBlank {
                 options.preferredAudioLanguages = [audioLang]
@@ -1598,6 +1731,39 @@ final class PlayerController {
             }
 
             startBufferingHelperTimerIfNeeded()
+            isPauseRequested = false
+            isShowingUnrequestedPauseBuffering = false
+            isWindowSeekPending = false
+
+            let watchdogTimeout = StartupWatchdogPolicy.timeoutSeconds(
+                isLive: stream.isLive,
+                usesFastZap: options.liveJoinProfile == .fastZap
+            )
+            startupWatchdogTask?.cancel()
+            startupWatchdogTask = StartupWatchdogPolicy.start(
+                timeout: watchdogTimeout,
+                pollIntervalSeconds: 1.0,
+                progress: { [weak self] in
+                    await MainActor.run {
+                        Int64(self?.engine.startupProgress?.completed ?? 0)
+                    }
+                },
+                hasStarted: { [weak self] in
+                    await MainActor.run {
+                        guard let self else { return true }
+                        return self.loadAttemptGeneration != attemptGen || self.hasFirstFrame
+                    }
+                },
+                onTimeout: { [weak self] lastCheckpoint in
+                    await MainActor.run {
+                        self?.handleStartupWatchdogTimeout(
+                            generation: attemptGen,
+                            isLive: stream.isLive,
+                            lastCheckpoint: lastCheckpoint
+                        )
+                    }
+                }
+            )
 
             let resumePos = stream.isLive ? nil : (activeStartPosition > 5 ? activeStartPosition : nil)
             if let resumePos {
@@ -1650,11 +1816,81 @@ final class PlayerController {
     func cancelLiveReconnectTasks(resetTracker: Bool) {
         liveReconnectTask?.cancel()
         liveReconnectTask = nil
+        inSessionLiveRecoveryTask?.cancel()
+        inSessionLiveRecoveryTask = nil
+        liveSourceRecoveryIsChecking = false
+        cancelUnrequestedLivePauseRecovery()
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
         healthyPlaybackResetTask?.cancel()
         healthyPlaybackResetTask = nil
         retuneInFlight = false
         if resetTracker {
             liveReconnectTracker.reset()
+            liveSourceRecoveryBudget.reset()
+        }
+    }
+
+    func recoverUnrequestedLivePause() {
+        isShowingUnrequestedPauseBuffering = true
+        guard unrequestedPauseTask == nil else { return }
+        onPlaybackDiagnostic?(
+            "unrequested_live_pause",
+            "Live channel paused without user request; re-asserting play()"
+        )
+        engine.play()
+        let gen = loadAttemptGeneration
+        unrequestedPauseTask = Task { @MainActor [weak self] in
+            let deadline = Date().addingTimeInterval(LivePauseRecoveryPolicy.escalationWindowSeconds)
+            while Date() < deadline {
+                try? await Task.sleep(for: .seconds(LivePauseRecoveryPolicy.reassertIntervalSeconds))
+                guard let self, !Task.isCancelled, gen == self.loadAttemptGeneration else { return }
+                guard !self.isPauseRequested else {
+                    self.cancelUnrequestedLivePauseRecovery()
+                    self.isShowingUnrequestedPauseBuffering = false
+                    return
+                }
+                guard self.playbackPhase == .paused else { continue }
+                self.engine.play()
+            }
+            guard let self, !Task.isCancelled, gen == self.loadAttemptGeneration else { return }
+            self.unrequestedPauseTask = nil
+            self.isShowingUnrequestedPauseBuffering = false
+            guard !self.isPauseRequested, self.playbackPhase == .paused else { return }
+            self.onPlaybackDiagnostic?(
+                "unrequested_live_pause_escalate",
+                "Live channel stayed paused for \(Int(LivePauseRecoveryPolicy.escalationWindowSeconds))s; reconnecting"
+            )
+            _ = self.scheduleLiveReconnect(
+                isRateLimited: false,
+                allowHeaderRotation: false,
+                shouldAdaptBuffer: true
+            )
+        }
+    }
+
+    func cancelUnrequestedLivePauseRecovery() {
+        unrequestedPauseTask?.cancel()
+        unrequestedPauseTask = nil
+    }
+
+    private func handleStartupWatchdogTimeout(generation: UInt64, isLive: Bool, lastCheckpoint: Int64) {
+        guard generation == loadAttemptGeneration, !hasFirstFrame, errorMessage == nil else { return }
+        startupWatchdogTask = nil
+        onPlaybackDiagnostic?(
+            "startup_watchdog_timeout",
+            "Startup stalled at checkpoint \(lastCheckpoint) (isLive=\(isLive))"
+        )
+        if isLive {
+            if !scheduleLiveReconnect(
+                isRateLimited: false,
+                allowHeaderRotation: true,
+                shouldAdaptBuffer: false
+            ) {
+                errorMessage = formattedPlaybackError(rawMessage: "Live stream timed out while starting.")
+            }
+        } else {
+            errorMessage = formattedPlaybackError(rawMessage: "Stream timed out while starting. Press Retry.")
         }
     }
 
@@ -1674,6 +1910,8 @@ final class PlayerController {
             }
             if self.liveReconnectTracker.resetIfSustainedHealthy() {
                 self.retuneCount = 0
+                self.liveSourceRecoveryBudget.reset()
+                self.didAttemptAudioDropRecovery = false
             }
         }
     }
@@ -1877,13 +2115,111 @@ final class PlayerController {
         }
     }
 
-    func handleLiveSourceReset() {
+    func updateRegisteredLogSecrets(url: URL?, headers: [String: String] = [:]) {
+        for secret in registeredLogSecrets {
+            EngineLog.unregisterSecret(secret)
+        }
+        registeredLogSecrets.removeAll(keepingCapacity: true)
+        guard let url else { return }
+        let extracted = EngineLogSecretExtractor.secrets(for: url, headers: headers)
+        for secret in extracted where EngineLog.registerSecret(secret) {
+            registeredLogSecrets.insert(secret)
+        }
+    }
+
+    func handleLiveSourceReplayExhausted() {
         guard let item = currentItem,
               item.isLive,
               !isResolvingStream,
               !retuneInFlight else {
             return
         }
+        guard hasFirstFrame, errorMessage == nil else {
+            escalateLiveSourceRetune()
+            return
+        }
+        // Absorb duplicate resets while an in-place retry is queued.
+        if inSessionLiveRecoveryTask != nil, !liveSourceRecoveryIsChecking {
+            return
+        }
+        inSessionLiveRecoveryTask?.cancel()
+        guard let backoff = liveSourceRecoveryBudget.admit(at: Date()) else {
+            onPlaybackDiagnostic?(
+                "live_in_session_recovery_exhausted",
+                "In-place recovery budget spent (\(LiveSourceRecoveryBudget.maxAttempts) attempts); escalating to retune"
+            )
+            escalateLiveSourceRetune()
+            return
+        }
+        let attempt = liveSourceRecoveryBudget.attempts
+        let gen = loadAttemptGeneration
+        loadingStatusText = "Recovering live stream..."
+        liveSourceRecoveryIsChecking = false
+        inSessionLiveRecoveryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(backoff))
+            guard let self,
+                  !Task.isCancelled,
+                  gen == self.loadAttemptGeneration,
+                  self.currentItem?.isLive == true,
+                  !self.isResolvingStream,
+                  !self.retuneInFlight else {
+                return
+            }
+            guard self.engine.retryLiveSourceRecovery() else {
+                self.inSessionLiveRecoveryTask = nil
+                self.liveSourceRecoveryIsChecking = false
+                self.escalateLiveSourceRetune()
+                return
+            }
+            self.onPlaybackDiagnostic?(
+                "live_in_session_recovery_\(attempt)",
+                "Attempt \(attempt)/\(LiveSourceRecoveryBudget.maxAttempts) via retryLiveSourceRecovery (delay \(TelemetryFormatting.seconds(backoff)))"
+            )
+            self.liveSourceRecoveryIsChecking = true
+            let positionAtRetry = self.engine.clock.currentTime
+            try? await Task.sleep(for: .seconds(LiveSourceRecoveryEvaluator.checkWindowSeconds))
+            guard !Task.isCancelled, gen == self.loadAttemptGeneration, self.errorMessage == nil else { return }
+
+            var verdict = self.evaluateCurrentLiveSourceRecovery(since: positionAtRetry)
+            if verdict == .refilling {
+                try? await Task.sleep(for: .seconds(LiveSourceRecoveryEvaluator.refillGraceSeconds))
+                guard !Task.isCancelled, gen == self.loadAttemptGeneration, self.errorMessage == nil else { return }
+                verdict = self.evaluateCurrentLiveSourceRecovery(since: positionAtRetry)
+            }
+            self.inSessionLiveRecoveryTask = nil
+            self.liveSourceRecoveryIsChecking = false
+            switch verdict {
+            case .recovered, .pausedByViewer:
+                break
+            case .refilling, .frozen:
+                self.onPlaybackDiagnostic?(
+                    "live_in_session_recovery_frozen",
+                    "Live playhead did not advance after in-place retry; escalating to retune"
+                )
+                self.escalateLiveSourceRetune()
+            }
+        }
+    }
+
+    private func evaluateCurrentLiveSourceRecovery(since positionAtRetry: Double) -> LiveSourceRecoveryVerdict {
+        let isRefilling: Bool
+        switch playbackPhase {
+        case .rebuffering, .loading, .seeking:
+            isRefilling = true
+        default:
+            isRefilling = false
+        }
+        return LiveSourceRecoveryEvaluator.evaluate(
+            isPlaying: playbackPhase == .playing,
+            isRefilling: isRefilling,
+            isPauseRequested: isPauseRequested,
+            hasLiveWindow: engine.clock.seekableLiveRange != nil,
+            positionAtRetry: positionAtRetry,
+            positionNow: engine.clock.currentTime
+        )
+    }
+
+    private func escalateLiveSourceRetune() {
         if !scheduleLiveReconnect(isRateLimited: false, allowHeaderRotation: false, shouldAdaptBuffer: true) {
             onPlaybackDiagnostic?(
                 "live_reconnect_exhausted",
@@ -1891,6 +2227,57 @@ final class PlayerController {
             )
             errorMessage = formattedPlaybackError(rawMessage: "Live stream reset repeatedly.")
         }
+    }
+
+    func handleAudioDroppedIfNeeded() {
+        guard let item = currentItem,
+              item.isLive,
+              hasFirstFrame,
+              !isResolvingStream,
+              !retuneInFlight,
+              !didAttemptAudioDropRecovery,
+              !audioTracks.isEmpty else {
+            return
+        }
+        didAttemptAudioDropRecovery = true
+        onPlaybackDiagnostic?(
+            "audio_dropped_recovery",
+            "audioDelivery reported droppedNoPipeline with \(audioTracks.count) audio track(s)"
+        )
+        flashOSD(
+            symbol: "speaker.slash",
+            title: "Audio Interrupted",
+            subtitle: "Recovering audio pipeline..."
+        )
+        if usedNativeRemoteHLS && !forceFFmpegIngest {
+            forceFFmpegIngest = true
+            forceNativeRemoteHLSFallback = false
+            let gen = loadAttemptGeneration
+            Task { @MainActor [weak self] in
+                guard let self, gen == self.loadAttemptGeneration else { return }
+                await self.resolveAndLoad(reuseResolvedStream: false, validateReachability: false)
+            }
+        } else {
+            _ = scheduleLiveReconnect(
+                isRateLimited: false,
+                allowHeaderRotation: false,
+                shouldAdaptBuffer: false
+            )
+        }
+    }
+
+    func handleLiveSourceReset() {
+        guard let item = currentItem,
+              item.isLive,
+              !isResolvingStream,
+              !retuneInFlight else {
+            return
+        }
+        if hasFirstFrame && errorMessage == nil {
+            handleLiveSourceReplayExhausted()
+            return
+        }
+        escalateLiveSourceRetune()
     }
 
 }

@@ -1304,6 +1304,76 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         }
     }
 
+    public enum UntaggedVideoColorMode: String, Codable, CaseIterable, Sendable {
+        case standard
+        case hdr10
+        case hlg
+
+        public var displayName: String {
+            switch self {
+            case .standard: return "Standard (SDR)"
+            case .hdr10: return "Force HDR10"
+            case .hlg: return "Force HLG"
+            }
+        }
+    }
+
+    public enum DolbyVisionMode: String, Codable, CaseIterable, Sendable {
+        case automatic
+        case baseLayerOnlyForProfile7
+        case baseLayerOnly
+
+        public var displayName: String {
+            switch self {
+            case .automatic: return "Automatic"
+            case .baseLayerOnlyForProfile7: return "Profile 7 → HDR10 Base Layer"
+            case .baseLayerOnly: return "HDR10 / HLG Base Layer Only"
+            }
+        }
+    }
+
+    public enum AudioBridgePreference: String, Codable, CaseIterable, Sendable {
+        case surroundCompat
+        case lossless
+
+        public var displayName: String {
+            switch self {
+            case .surroundCompat: return "Surround Compatible"
+            case .lossless: return "Lossless"
+            }
+        }
+    }
+
+    public enum StreamProbeProfile: String, Codable, CaseIterable, Sendable {
+        case auto
+        case fast
+        case deep
+
+        public var displayName: String {
+            switch self {
+            case .auto: return "Automatic"
+            case .fast: return "Fast (Quick Zap)"
+            case .deep: return "Deep (Stubborn Streams)"
+            }
+        }
+
+        public var probesizeBytes: Int64? {
+            switch self {
+            case .auto: return nil
+            case .fast: return 512 * 1024
+            case .deep: return 16 * 1024 * 1024
+            }
+        }
+
+        public var maxAnalyzeDurationMicroseconds: Int64? {
+            switch self {
+            case .auto: return nil
+            case .fast: return 1_500_000
+            case .deep: return 10_000_000
+            }
+        }
+    }
+
     public var appearance: AppearanceMode
     public var liveDVRWindowSeconds: Int
     public var liveJoinSpeed: LiveJoinSpeed
@@ -1333,6 +1403,11 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
     public var activeProfileID: UUID
     public var autoSyncFolderPath: String
     public var autoSyncFolderBookmark: Data?
+    public var untaggedVideoColor: UntaggedVideoColorMode
+    public var dolbyVisionMode: DolbyVisionMode
+    public var audioBridgePreference: AudioBridgePreference
+    public var streamProbeProfile: StreamProbeProfile
+    public var vodForwardBufferSegments: Int
 
     private enum CodingKeys: String, CodingKey {
         case appearance, liveDVRWindowSeconds, liveJoinSpeed
@@ -1345,6 +1420,8 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         case groupChannelVariants, enableBitmapSubtitleOCR
         case videoEnhancer, customVideoEnhancerOverride, onlyHDAnd4KChannels
         case activeProfileID, autoSyncFolderPath, autoSyncFolderBookmark
+        case untaggedVideoColor, dolbyVisionMode, audioBridgePreference
+        case streamProbeProfile, vodForwardBufferSegments
     }
 
     public init(
@@ -1376,7 +1453,12 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         onlyHDAnd4KChannels: Bool = false,
         activeProfileID: UUID = ViewerProfile.defaultMainID,
         autoSyncFolderPath: String = "",
-        autoSyncFolderBookmark: Data? = nil
+        autoSyncFolderBookmark: Data? = nil,
+        untaggedVideoColor: UntaggedVideoColorMode = .standard,
+        dolbyVisionMode: DolbyVisionMode = .automatic,
+        audioBridgePreference: AudioBridgePreference = .surroundCompat,
+        streamProbeProfile: StreamProbeProfile = .auto,
+        vodForwardBufferSegments: Int = 0
     ) {
         self.appearance = appearance
         self.liveDVRWindowSeconds = liveDVRWindowSeconds
@@ -1407,6 +1489,11 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         self.activeProfileID = activeProfileID
         self.autoSyncFolderPath = autoSyncFolderPath
         self.autoSyncFolderBookmark = autoSyncFolderBookmark
+        self.untaggedVideoColor = untaggedVideoColor
+        self.dolbyVisionMode = dolbyVisionMode
+        self.audioBridgePreference = audioBridgePreference
+        self.streamProbeProfile = streamProbeProfile
+        self.vodForwardBufferSegments = vodForwardBufferSegments
     }
 
     public init(from decoder: Decoder) throws {
@@ -1441,6 +1528,11 @@ public struct PrismPreferences: Codable, Hashable, Sendable {
         self.activeProfileID = try c.decodeIfPresent(UUID.self, forKey: .activeProfileID) ?? ViewerProfile.defaultMainID
         self.autoSyncFolderPath = try c.decodeIfPresent(String.self, forKey: .autoSyncFolderPath) ?? ""
         self.autoSyncFolderBookmark = try c.decodeIfPresent(Data.self, forKey: .autoSyncFolderBookmark)
+        self.untaggedVideoColor = try c.decodeIfPresent(UntaggedVideoColorMode.self, forKey: .untaggedVideoColor) ?? .standard
+        self.dolbyVisionMode = try c.decodeIfPresent(DolbyVisionMode.self, forKey: .dolbyVisionMode) ?? .automatic
+        self.audioBridgePreference = try c.decodeIfPresent(AudioBridgePreference.self, forKey: .audioBridgePreference) ?? .surroundCompat
+        self.streamProbeProfile = try c.decodeIfPresent(StreamProbeProfile.self, forKey: .streamProbeProfile) ?? .auto
+        self.vodForwardBufferSegments = try c.decodeIfPresent(Int.self, forKey: .vodForwardBufferSegments) ?? 0
     }
 
     public var resolvedRecordingsDirectory: URL {

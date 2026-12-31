@@ -29,9 +29,13 @@ struct AdaptiveLiveBufferTests {
             now: now
         )
         #expect(highBitrate.cushionSeconds == 6.0)
-        #expect(highBitrate.useFastZapJoin == false)
-        #expect(highBitrate.startImmediatelyAtJoin == false)
+        #expect(highBitrate.useFastZapJoin == true)
+        #expect(highBitrate.startImmediatelyAtJoin == true)
         #expect(highBitrate.reason == "HD/60p")
+
+        let maxRung = AdaptiveLiveBufferSettings(cushionSeconds: 11.0, reason: "Max")
+        #expect(maxRung.useFastZapJoin == false)
+        #expect(maxRung.startImmediatelyAtJoin == false)
 
         let highLatency = AdaptiveLiveBufferPolicy.initialSettings(
             channelProfile: nil,

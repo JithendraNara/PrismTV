@@ -12,6 +12,13 @@ extension PlayerController {
     // MARK: - Transport Controls
 
     func togglePlayPause() {
+        if isPlaying || isShowingUnrequestedPauseBuffering {
+            isPauseRequested = true
+            cancelUnrequestedLivePauseRecovery()
+            isShowingUnrequestedPauseBuffering = false
+        } else {
+            isPauseRequested = false
+        }
         engine.togglePlayPause()
     }
 
@@ -24,6 +31,9 @@ extension PlayerController {
         loadAttemptGeneration &+= 1
         cancelLiveReconnectTasks(resetTracker: true)
         hadPlayedFrameForCurrentItem = false
+        isPauseRequested = false
+        isShowingUnrequestedPauseBuffering = false
+        isWindowSeekPending = false
         retuneCount = 0
         progressTimerTask?.cancel()
         progressTimerTask = nil
@@ -45,6 +55,9 @@ extension PlayerController {
         nativeLegibleTexts = []
         nativeLegibleBridge.detach()
         engine.stop()
+        updateRegisteredLogSecrets(url: nil)
+        trackCarry = TrackCarryOver()
+        pendingCarriedTrackApplication = false
         onLiveActivityChanged?(nil)
         currentItem = nil
         currentItemStartedAt = nil
@@ -104,6 +117,9 @@ extension PlayerController {
     }
 
     func seek(to seconds: Double) {
+        if currentItem?.isLive == true {
+            isWindowSeekPending = true
+        }
         let clamped = max(0, seconds)
         Task { @MainActor in
             await self.engine.seek(to: clamped)
@@ -124,6 +140,7 @@ extension PlayerController {
                 flashOSD(symbol: "dot.radiowaves.left.and.right", title: "Live Buffer Not Ready")
                 return
             }
+            isWindowSeekPending = true
             let target = max(range.lowerBound, min(range.upperBound, engine.clock.currentTime - clampedSeconds))
             Task { @MainActor in
                 await self.engine.seek(to: target, exact: true)
@@ -197,6 +214,9 @@ extension PlayerController {
     }
 
     func jumpToLiveEdge() {
+        if currentItem?.isLive == true {
+            isWindowSeekPending = true
+        }
         Task { @MainActor in
             await self.engine.seekToLiveEdge()
         }
@@ -474,17 +494,73 @@ extension PlayerController {
         if selectedAudioTrackID == nil {
             selectedAudioTrackID = audioTracks.first(where: \.isDefault)?.id ?? audioTracks.first?.id
         }
-        applyInitialChannelTrackPreferencesIfNeeded()
+        if pendingCarriedTrackApplication {
+            applyCarriedTrackSelections()
+        } else {
+            applyInitialChannelTrackPreferencesIfNeeded()
+        }
+    }
+
+    private func applyCarriedTrackSelections() {
+        let builtInSubs = subtitleTracks.filter { !$0.isExternal }
+        var handledAny = false
+
+        if let _ = trackCarry.audio, !audioTracks.isEmpty {
+            let descriptors = audioTracks.map { CarriedTrackDescriptor(language: $0.language, label: $0.name) }
+            if let idx = trackCarry.resolveAudio(in: descriptors) {
+                let targetID = audioTracks[idx].id
+                if selectedAudioTrackID != targetID {
+                    selectAudioTrack(id: targetID, rememberForChannel: false)
+                }
+            }
+            handledAny = true
+        }
+
+        if let subPick = trackCarry.subtitle {
+            if case .off = subPick {
+                if selectedSubtitleTrackID != nil {
+                    selectSubtitleTrack(id: nil, rememberForChannel: false)
+                }
+                handledAny = true
+            } else if !builtInSubs.isEmpty {
+                let items = builtInSubs.map {
+                    (descriptor: CarriedTrackDescriptor(language: $0.language, label: $0.name), isForced: $0.isForced)
+                }
+                switch trackCarry.resolveSubtitle(in: items) {
+                case .keep:
+                    break
+                case .off:
+                    if selectedSubtitleTrackID != nil {
+                        selectSubtitleTrack(id: nil, rememberForChannel: false)
+                    }
+                case .select(let idx):
+                    let targetID = builtInSubs[idx].id
+                    if selectedSubtitleTrackID != targetID {
+                        selectSubtitleTrack(id: targetID, rememberForChannel: false)
+                    }
+                }
+                handledAny = true
+            }
+        }
+
+        if handledAny || (!audioTracks.isEmpty && (trackCarry.subtitle == nil || !builtInSubs.isEmpty)) {
+            pendingCarriedTrackApplication = false
+            didApplyInitialChannelTrackPrefs = true
+        }
     }
 
     func selectAudioTrack(id: Int, rememberForChannel: Bool = true) {
         selectedAudioTrackID = id
         engine.selectAudioTrack(index: id)
-        if rememberForChannel, case .channel(let ch) = currentItem,
-           let track = audioTracks.first(where: { $0.id == id }) {
-            let token = Self.normalizedTrackToken(language: track.language, name: track.name)
-            channelPreferredAudioToken = token
-            onRememberChannelAudioLang?(ch.id, token)
+        if let track = audioTracks.first(where: { $0.id == id }) {
+            if rememberForChannel {
+                trackCarry.audio = CarriedTrackDescriptor(language: track.language, label: track.name)
+            }
+            if rememberForChannel, case .channel(let ch) = currentItem {
+                let token = Self.normalizedTrackToken(language: track.language, name: track.name)
+                channelPreferredAudioToken = token
+                onRememberChannelAudioLang?(ch.id, token)
+            }
         }
     }
 
@@ -494,15 +570,25 @@ extension PlayerController {
         nativeLegibleBridge.clearCurrentTexts()
         if let id {
             engine.selectSubtitleTrack(index: id)
-            if rememberForChannel, case .channel(let ch) = currentItem,
-               let track = subtitleTracks.first(where: { $0.id == id }) {
-                let token = Self.normalizedTrackToken(language: track.language, name: track.name)
-                channelPreferredSubtitleToken = token
-                onRememberChannelSubtitleLang?(ch.id, token)
+            if let track = subtitleTracks.first(where: { $0.id == id }) {
+                if rememberForChannel && !track.isExternal {
+                    trackCarry.subtitle = .track(
+                        CarriedTrackDescriptor(language: track.language, label: track.name),
+                        isForced: track.isForced
+                    )
+                }
+                if rememberForChannel, case .channel(let ch) = currentItem {
+                    let token = Self.normalizedTrackToken(language: track.language, name: track.name)
+                    channelPreferredSubtitleToken = token
+                    onRememberChannelSubtitleLang?(ch.id, token)
+                }
             }
         } else {
             engine.clearSubtitle()
             loadedExternalSubtitleName = nil
+            if rememberForChannel {
+                trackCarry.subtitle = .off
+            }
             if rememberForChannel, case .channel(let ch) = currentItem {
                 channelPreferredSubtitleToken = "off"
                 onRememberChannelSubtitleLang?(ch.id, "off")
@@ -1319,7 +1405,7 @@ extension PlayerController {
     }
 
     var isBusy: Bool {
-        if isResolvingStream { return true }
+        if isResolvingStream || isShowingUnrequestedPauseBuffering { return true }
         switch playbackPhase {
         case .loading, .rebuffering, .stalled:
             return true
@@ -1329,6 +1415,7 @@ extension PlayerController {
     }
 
     var isBuffering: Bool {
+        if isShowingUnrequestedPauseBuffering { return true }
         switch playbackPhase {
         case .rebuffering, .stalled:
             return true
@@ -1340,6 +1427,9 @@ extension PlayerController {
     var effectiveLoadingText: String {
         if isResolvingStream {
             return loadingStatusText
+        }
+        if isShowingUnrequestedPauseBuffering {
+            return "Buffering..."
         }
         switch playbackPhase {
         case .rebuffering, .stalled:

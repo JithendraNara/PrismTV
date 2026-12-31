@@ -133,8 +133,8 @@ public struct AdaptiveLiveBufferSettings: Equatable, Sendable {
         self.cushionSeconds = cushionSeconds
         let computedResume = min(4.0, max(2.0, (cushionSeconds * 0.32 * 2.0).rounded() / 2.0))
         self.rebufferResumeSeconds = rebufferResumeSeconds ?? computedResume
-        self.useFastZapJoin = useFastZapJoin ?? (cushionSeconds <= 5.0)
-        self.startImmediatelyAtJoin = startImmediatelyAtJoin ?? (cushionSeconds <= 5.0)
+        self.useFastZapJoin = useFastZapJoin ?? (cushionSeconds < 11.0)
+        self.startImmediatelyAtJoin = startImmediatelyAtJoin ?? (cushionSeconds <= 8.0)
         self.reason = reason
         self.isElevatedAboveBaseline = isElevatedAboveBaseline
     }

@@ -20,6 +20,12 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            PlaybackDisplaySleepGuard.shared.releaseAll()
+        }
+    }
 }
 
 @main
@@ -28,6 +34,8 @@ struct PrismTVApp: App {
     @State private var appModel: AppModel
 
     init() {
+        // Stage and schedule removal of abandoned AetherEngine temp caches before any engine exists.
+        AetherAbandonedCaches.stageAndScheduleRemoval()
         let model = AppModel(store: PrismTVApp.makeStore())
         _appModel = State(initialValue: model)
         PrismIntentBridge.shared.attach(model)

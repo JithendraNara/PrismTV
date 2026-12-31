@@ -8,8 +8,9 @@ public enum MultiViewTilePolicy {
         headers: [String: String],
         isAudioOnly: Bool,
         activeSlotCount: Int,
-        preferNativeHLS: Bool,
-        useFastZapFallback: Bool = false
+        preferNativeHLS: Bool = false,
+        useFastZapFallback: Bool = false,
+        isHLSSource: Bool = false
     ) -> LoadOptions {
         var options = LoadOptions()
         options.httpHeaders = headers
@@ -18,7 +19,11 @@ public enum MultiViewTilePolicy {
         options.nativeRemoteHLS = preferNativeHLS && !isAudioOnly
         options.liveEdgeCushionSeconds = activeSlotCount >= 3 ? 4.0 : 5.0
         options.liveRebufferResumeSeconds = 1.5
-        options.liveJoinProfile = useFastZapFallback ? .fastZap : .standard
+        options.liveJoinProfile = .fastZap
+        if isHLSSource {
+            options.maxConcurrentSourceRequests = 1
+            options.liveStartupGraceSeconds = 1.0
+        }
         options.dvrWindowSeconds = 0
         options.deinterlaceMode = .auto
         options.deinterlaceFieldRate = .frame

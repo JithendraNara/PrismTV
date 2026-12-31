@@ -4,6 +4,21 @@ All notable user-facing changes to PrismTV.
 
 ## Unreleased
 
+## [1.0.2] - 2026-12-31
+
+### Fixed
+- Resolved a startup crash (`SIGTRAP` in `NSBundle.module`) on CI-built macOS `.app` bundles when loading `PrismRCAS.metallib` by supporting both flat and nested `Contents/Resources/` SwiftPM bundle layouts (`PrismRCASFilter.resolveMetallibURL`).
+
+### Added
+- macOS display sleep prevention (`kIOPMAssertPreventUserIdleDisplaySleep`) across primary and Multi-View playback, automatically released on pause, stop, or termination.
+- Automatic credential scrubbing via `EngineLog.registerSecret(_:)` for URL userinfo, short/long Xtream path credentials, and sensitive HTTP headers (`Authorization`, `Cookie`, `Token`).
+- New **Engine & Dynamic Range** settings: Untagged Video Color (`Standard` / `HDR10` / `HLG` for washed-out untagged HDR sports feeds), Dolby Vision mode (`Automatic` / `Profile 7 → HDR10 Base Layer` / `Base Layer Only`), Audio Output Bridge (`Surround Compatible` / `Lossless`), Stream Probe Depth (`Automatic` / `Fast` / `Deep`), and VOD Forward Buffer segments.
+- Explicit track carry-over (`TrackCarryOver`) preserving selected audio, subtitle (including forced flag), and explicit Off across mid-stream live retunes, server hops, and series episode transitions.
+- Launch-time cleanup of orphaned `aether-*` temporary cache directories (`AetherAbandonedCaches`) and deferred CoreSpotlight reindexing during active playback.
+
+### Changed
+- Live TV playback resilience and fast-zap upgrades: `maxConcurrentSourceRequests = 1` and `liveStartupGraceSeconds = 1.0` on live HLS, default `nativeRemoteHLS = false` on live TV (automatic fallback still promotes when ingest refuses), `.fastZap` join across normal and HD/60p/4K channels (`< 11s` cushion), rolling checkpoint-based startup watchdog, unrequested live-pause auto-resume, verified in-place `retryLiveSourceRecovery()` with a 60s budget and playhead-progress check, `prepareForItemReplacement()` flicker-free swaps, audio-dropped watchdog, `liveResumeClamped` OSD alerts, and disk cache caps (`512 MiB` VOD / `2 GiB` live DVR).
+
 ## [1.0.1] - 2026-12-30
 
 ### Added
